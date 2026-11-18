@@ -930,6 +930,9 @@ test("real HTTP MCP publish → SQLite → ACP child permission → browser API 
       (await client.listTools()).tools.map((t) => t.name),
       [
         "sync_project_records",
+        "create_discussion_group",
+        "post_discussion_message",
+        "get_history",
         "mcp-mingting-tool",
         "list_harnesses",
         "wait_for_approval",

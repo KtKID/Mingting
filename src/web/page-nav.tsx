@@ -1,4 +1,8 @@
-export function PageNav({ current }: { current: "tasks" | "records" }) {
+export function PageNav({
+  current,
+}: {
+  current: "tasks" | "records" | "discussions";
+}) {
   return (
     <nav className="page-nav" aria-label="工作空间页面">
       <a href="/" aria-current={current === "tasks" ? "page" : undefined}>
@@ -9,6 +13,12 @@ export function PageNav({ current }: { current: "tasks" | "records" }) {
         aria-current={current === "records" ? "page" : undefined}
       >
         项目记录
+      </a>
+      <a
+        href="/discussions"
+        aria-current={current === "discussions" ? "page" : undefined}
+      >
+        话题讨论
       </a>
     </nav>
   );

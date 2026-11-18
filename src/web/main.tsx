@@ -34,6 +34,7 @@ import "./style.css";
 import { ApprovalCard } from "./approval-card";
 import { PageNav } from "./page-nav";
 import { ProjectRecordsPage } from "./project-records";
+import { TopicDiscussionsPage } from "./topic-discussions";
 
 const viewParams = new URLSearchParams(window.location.search);
 if (viewParams.get("theme") === "light")
@@ -1479,6 +1480,13 @@ function App() {
     </>
   );
 }
+const path = window.location.pathname;
 createRoot(document.getElementById("root")!).render(
-  window.location.pathname === "/records" ? <ProjectRecordsPage /> : <App />,
+  path === "/records" ? (
+    <ProjectRecordsPage />
+  ) : path === "/discussions" || path === "/discussions/" ? (
+    <TopicDiscussionsPage />
+  ) : (
+    <App />
+  ),
 );

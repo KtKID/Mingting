@@ -8,6 +8,8 @@ import { browserEvents } from "./events.js";
 import { browserSession } from "./session.js";
 import { projectRecordsRouter } from "../../records/transport.js";
 import type { ProjectDirectoryDialog } from "../../records/directory-picker.js";
+import { discussionBrowserRouter } from "../../discussions/transport.js";
+import type { DiscussionService } from "../../discussions/service.js";
 import type { ProjectRecords } from "../../records/service.js";
 
 /** 挂载网页会话、任务查询与操作，以及实时快照。 */
@@ -17,6 +19,7 @@ export function browserApiRouter(
   mode: "fake" | "codex",
   records?: ProjectRecords,
   chooseProjectDirectory?: ProjectDirectoryDialog,
+  discussions?: DiscussionService,
 ) {
   const router = Router();
   const { store } = service;
@@ -32,6 +35,7 @@ export function browserApiRouter(
     next();
   });
   router.use("/api", session.requireSession);
+  if (discussions) router.use(discussionBrowserRouter(discussions));
   if (records)
     router.use(projectRecordsRouter(records, chooseProjectDirectory));
   router.get(

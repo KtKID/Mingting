@@ -1,0 +1,159 @@
+.discussion-workspace {
+  max-width: 1420px;
+  margin-inline: auto;
+  padding: 34px 4%;
+}
+
+.discussion-heading,
+.discussion-thread-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.discussion-heading {
+  margin-bottom: 22px;
+}
+
+.discussion-heading h1 {
+  margin: 0;
+  font-size: 28px;
+}
+
+.discussion-heading button,
+.discussion-groups button {
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 9px 13px;
+}
+
+.discussion-heading button:hover,
+.discussion-groups button:hover {
+  background: var(--hover);
+}
+
+.discussion-layout {
+  display: grid;
+  grid-template-columns: minmax(160px, 242px) minmax(0, 1fr);
+  align-items: start;
+  gap: 18px;
+}
+
+.discussion-groups,
+.discussion-thread {
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.discussion-groups {
+  padding: 14px;
+}
+
+.discussion-groups h2,
+.discussion-thread h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.discussion-groups h2 {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.discussion-groups ul,
+.discussion-messages {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.discussion-groups li + li {
+  margin-top: 5px;
+}
+
+.discussion-groups button {
+  width: 100%;
+  text-align: start;
+  overflow-wrap: anywhere;
+  border-color: transparent;
+}
+
+.discussion-groups button[aria-pressed="true"] {
+  border-color: var(--yellow);
+  background: var(--soft-yellow);
+}
+
+.discussion-thread-heading {
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.discussion-thread-heading h2 {
+  font-size: 19px;
+}
+
+.discussion-thread-heading span,
+.discussion-message-meta time {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.discussion-messages {
+  margin: 0;
+}
+
+.discussion-messages li {
+  padding: 16px 20px;
+  overflow-wrap: anywhere;
+}
+
+.discussion-messages li + li {
+  border-top: 1px solid var(--border);
+}
+
+.discussion-message-meta {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+}
+
+.discussion-messages p {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  line-height: 1.65;
+}
+
+.discussion-status {
+  padding: 16px 20px;
+  color: var(--muted);
+}
+
+.discussion-status[role="alert"] {
+  color: var(--red);
+}
+
+@media (max-width: 700px) {
+  .discussion-workspace {
+    padding: 22px 12px;
+  }
+
+  .discussion-heading h1 {
+    font-size: 22px;
+  }
+
+  .discussion-heading button {
+    white-space: nowrap;
+  }
+
+  .discussion-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+}

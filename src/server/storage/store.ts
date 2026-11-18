@@ -1,5 +1,13 @@
 import { DatabaseSync } from "node:sqlite";
 import {
+  discussionGroupSchema,
+  discussionMessageSchema,
+  discussionPostReceiptSchema,
+  type DiscussionGroup,
+  type DiscussionHistoryInput,
+  type PostDiscussionInput,
+} from "../../shared/topic-discussions.js";
+import {
   projectRecordSchema,
   type ProjectRecord,
 } from "../../shared/project-records.js";
@@ -156,6 +164,15 @@ export class Store {
     this.db = new DatabaseSync(path);
     this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
       CREATE TABLE IF NOT EXISTS project_records (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS discussion_groups (group_id TEXT PRIMARY KEY NOT NULL, title_json TEXT NOT NULL, created_at TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS discussion_messages (
+        group_id TEXT NOT NULL REFERENCES discussion_groups(group_id),
+        seq INTEGER NOT NULL CHECK(seq > 0),
+        author_name_json TEXT NOT NULL,
+        content_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (group_id, seq)
+      );
       CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, task_id TEXT REFERENCES tasks(id), data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS approvals (id TEXT PRIMARY KEY, run_id TEXT REFERENCES runs(id), data TEXT NOT NULL);
@@ -907,6 +924,84 @@ export class Store {
       for (const t of this.queuedTasks()) this.deliver(t.id);
     });
   }
+  insertDiscussionGroup(group: DiscussionGroup) {
+    this.db
+      .prepare(
+        "INSERT INTO discussion_groups (group_id,title_json,created_at) VALUES (?,?,?)",
+      )
+      .run(group.groupId, JSON.stringify(group.title), group.createdAt);
+  }
+
+  discussionGroup(groupId: string) {
+    const row = this.db
+      .prepare(
+        "SELECT group_id AS groupId,title_json AS title,created_at AS createdAt FROM discussion_groups WHERE group_id=?",
+      )
+      .get(groupId);
+    return row && this.decodeDiscussionGroup(row);
+  }
+
+  discussionGroups() {
+    return this.db
+      .prepare(
+        "SELECT group_id AS groupId,title_json AS title,created_at AS createdAt FROM discussion_groups ORDER BY created_at DESC,group_id",
+      )
+      .all()
+      .map((row) => this.decodeDiscussionGroup(row));
+  }
+
+  private decodeDiscussionGroup(row: Record<string, unknown>) {
+    return discussionGroupSchema.parse({
+      ...row,
+      title: JSON.parse(String(row.title)),
+    });
+  }
+
+  appendDiscussionMessage({
+    groupId,
+    authorName,
+    content,
+  }: PostDiscussionInput) {
+    const row = this.db
+      .prepare(
+        `INSERT INTO discussion_messages (group_id,seq,author_name_json,content_json,created_at)
+                SELECT ?,COALESCE(MAX(seq),0)+1,?,?,?
+                FROM discussion_messages WHERE group_id=?
+                RETURNING seq`,
+      )
+      // JSON quoting preserves embedded NULs and lone surrogates across node:sqlite.
+      .get(
+        groupId,
+        JSON.stringify(authorName),
+        JSON.stringify(content),
+        now(),
+        groupId,
+      );
+    return discussionPostReceiptSchema.parse({ groupId, ...row });
+  }
+
+  discussionMessages({ groupId, from, to }: DiscussionHistoryInput) {
+    // SQLite treats a negative limit as unbounded. BigInt keeps the inclusive count exact.
+    const limit =
+      from === undefined || to === undefined
+        ? -1n
+        : BigInt(to) - BigInt(from) + 1n;
+    return this.db
+      .prepare(
+        `SELECT seq,author_name_json AS authorName,content_json AS content,created_at AS createdAt
+                FROM discussion_messages WHERE group_id=? ORDER BY seq DESC LIMIT ? OFFSET ?`,
+      )
+      .all(groupId, limit, from ?? 0)
+      .reverse()
+      .map((row) =>
+        discussionMessageSchema.parse({
+          ...row,
+          authorName: JSON.parse(String(row.authorName)),
+          content: JSON.parse(String(row.content)),
+        }),
+      );
+  }
+
   /** 项目记录独立存储，保持执行任务、事件和唤醒数据原样。 */
   projectRecords(): ProjectRecord[] {
     return this.db
