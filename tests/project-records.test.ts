@@ -7,6 +7,7 @@ import {
   rmSync,
   symlinkSync,
   realpathSync,
+  renameSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -167,24 +168,45 @@ test("T3 records persist, refresh transitions, preserve last success on failure"
   assert.equal(repeated.changedAt, before.changedAt);
   assert.equal(records.list().length, 1);
   f.write("docs/spec/example/tasks/task-a.md", "# A\n> 状态：进行中\n");
-  records.refresh();
+  records.sync({ projectRoot: f.root });
   assert.equal(records.list()[0]?.specs[0]?.tasks[0]?.phase, "in_progress");
   f.write("docs/spec/example/tasks/task-a.md", "# A\n> 状态：已完成\n");
-  records.refresh();
+  records.sync({ projectRoot: f.root });
   assert.equal(records.list()[0]?.specs[0]?.tasks[0]?.phase, "completed");
   const completed = records.list()[0];
   assert.ok(completed);
   rmSync(join(f.root, "docs"), { recursive: true });
-  records.refresh();
+  assert.throws(() => records.sync({ projectRoot: f.root }));
   assert.equal(records.list()[0]?.observedAt, completed.observedAt);
   assert.ok(records.list()[0]?.syncError);
   assert.equal(records.list()[0]?.specs[0]?.tasks[0]?.phase, "completed");
-  records.close();
+  renameSync(f.root, f.root + "-moved");
+  const beforeMissingRoot = records.list()[0];
+  assert.throws(() => records.sync({ projectRoot: f.root }));
+  assert.deepEqual(records.list()[0], beforeMissingRoot);
+  renameSync(f.root + "-moved", f.root);
   store.close();
   const reopened = new Store(db);
   t.after(() => reopened.close());
   assert.equal(reopened.projectRecords()[0]?.id, before.id);
   assert.equal(reopened.projectRecords()[0]?.name, "甲项目");
+});
+
+test("T3 静置超过原采集周期仍保留快照，显式同步才更新", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const f = fixture();
+  t.after(f.clean);
+  const store = new Store(join(f.root, "records.sqlite"));
+  t.after(() => store.close());
+  const records = new ProjectRecords(store);
+  const path = "docs/spec/example/tasks/task-a.md";
+  f.write(path, "# A\n> 状态：待实现\n");
+  const before = records.sync({ projectRoot: f.root });
+  f.write(path, "# A\n> 状态：已完成\n");
+  t.mock.timers.tick(30000);
+  assert.deepEqual(records.list()[0], before);
+  records.sync({ projectRoot: f.root });
+  assert.equal(records.list()[0]?.specs[0]?.tasks[0]?.phase, "completed");
 });
 
 test("T4 actual MCP import and browser API share records with zero dispatch side effects", async (t) => {

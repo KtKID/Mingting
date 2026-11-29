@@ -12,11 +12,7 @@ import {
 
 /** 管理来源观察生命周期，向所有展示客户端提供相同快照。 */
 export class ProjectRecords {
-  private timer: ReturnType<typeof setInterval>;
-  constructor(private store: Store) {
-    this.timer = setInterval(() => this.refresh(), RECORD_LIMITS.pollMs);
-    this.timer.unref();
-  }
+  constructor(private store: Store) {}
   list() {
     return this.store.projectRecords();
   }
@@ -42,19 +38,6 @@ export class ProjectRecords {
       throw error;
     }
   }
-  refresh() {
-    for (const project of this.list()) {
-      try {
-        this.sync({ projectRoot: project.root });
-      } catch (error) {
-        // 根目录暂时离线也保留上次成功快照及其观察时间。
-        this.store.saveProjectRecord({
-          ...project,
-          syncError: error instanceof Error ? error.message : "项目同步失败",
-        });
-      }
-    }
-  }
   document(id: string, path: string) {
     const project = this.list().find((p) => p.id === id);
     if (!project) throw new Error("项目记录不存在");
@@ -64,8 +47,5 @@ export class ProjectRecords {
     ]);
     if (!paths.includes(path)) throw new Error("文档路径未登记在本项目记录中");
     return { path, content: readRecordDocument(project.root, path) };
-  }
-  close() {
-    clearInterval(this.timer);
   }
 }

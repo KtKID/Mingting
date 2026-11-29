@@ -318,3 +318,25 @@ test("T3 submitting the displayed default name registers or renames the same Git
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+// 页面静置跨越原轮询周期，只有显式刷新才重新读取记录。
+test("T6 页面初读一次，静置不请求，手动刷新后读取", async ({ page }, info) => {
+  let reads = 0;
+  page.on("request", (request) => {
+    if (
+      request.method() === "GET" &&
+      new URL(request.url()).pathname === "/api/project-records"
+    )
+      reads++;
+  });
+  await page.clock.install();
+  await page.goto("/records");
+  await expect.poll(() => reads).toBe(1);
+  await connect(page, first, `静置测试 ${info.project.name}`);
+  await expect.poll(() => reads).toBe(2);
+  const initial = reads;
+  await page.clock.fastForward(15000);
+  expect(reads).toBe(initial);
+  await page.getByRole("button", { name: "刷新记录", exact: true }).click();
+  await expect.poll(() => reads).toBe(initial + 1);
+});

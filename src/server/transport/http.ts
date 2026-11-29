@@ -41,7 +41,6 @@ export function createPlatform(config: Config) {
   );
 
   const app = express();
-  service.events.once("close", () => records.close());
   app.disable("x-powered-by");
   app.set("trust proxy", false);
   app.use(localHttpGuard(web?.frameAncestor));

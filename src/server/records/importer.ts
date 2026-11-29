@@ -24,7 +24,6 @@ export const RECORD_LIMITS = {
   specs: 200,
   tasks: 1000,
   projects: 40,
-  pollMs: 10000,
 };
 const missingFile = z.object({ code: z.literal("ENOENT") });
 const digest = (text: string) =>

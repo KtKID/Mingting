@@ -8,6 +8,7 @@
 | [dsh-task-wakeups](dsh-task-wakeups/spec.md) | DSH 发布明庭任务后唤醒原会话 | 1 | 原有 |
 | [task-board-dispatch](task-board-dispatch/spec.md) | 明庭任务中台：发布登记与手动派发 | 4 | 原有 |
 | [task-turns-and-seq](task-turns-and-seq/spec.md) | 同一任务的多轮沟通与通信计数 | 0 | 原有 |
+| [project-records](project-records/spec.md) | 项目、Spec 和已有任务的导入记录、来源及网页查看 | 2 | 原有 |
 | [topic-discussions](topic-discussions/spec.md) | Agent 通过 MCP 建组、发言和读历史，用户在 Web 回看 | 1 | 新建 |
 | [unified-task-publishing](unified-task-publishing/spec.md) | 统一发布明庭任务和订阅结果 | 6 | 原有 |
 | [approvals](approvals/spec.md) | 审批：执行者要权限时，由任务发起方或用户来批 | 4 | 新建（链到原模块说明） |

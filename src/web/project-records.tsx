@@ -19,7 +19,6 @@ import { PageNav } from "./page-nav";
 import { readApi } from "./browser-api";
 import "./project-records.css";
 
-const REFRESH_MS = 3000;
 const specAccents = [
   "#577fbe",
   "#b17441",
@@ -289,7 +288,7 @@ function ConnectProjectForm({
           {error}
         </div>
       )}
-      <p>读取项目的 docs/spec，持续同步文档中的任务进展。</p>
+      <p>读取项目的 docs/spec，手动刷新文档中的任务进展。</p>
     </form>
   );
 }
@@ -322,17 +321,10 @@ export function ProjectRecordsPage() {
   }
   useEffect(() => {
     const controller = new AbortController();
-    let timer: ReturnType<typeof setInterval> | undefined;
     readApi("/api/bootstrap", bootstrapSchema, { signal: controller.signal })
       .then(async (b) => {
         setBoot(b);
         await load(controller.signal);
-        timer = setInterval(() => {
-          load(controller.signal).catch((e) => {
-            if (!controller.signal.aborted)
-              setError(e instanceof Error ? e.message : "记录读取失败");
-          });
-        }, REFRESH_MS);
       })
       .catch((e) => {
         if (!controller.signal.aborted) {
@@ -342,7 +334,6 @@ export function ProjectRecordsPage() {
       });
     return () => {
       controller.abort();
-      clearInterval(timer);
       readSequence.current++;
     };
   }, []);
@@ -657,7 +648,7 @@ export function ProjectRecordsPage() {
               </div>
             )}
             <p className="records-footnote">
-              每个 Task 保留自己的状态与依据。文档更新后，记录会自动同步。
+              每个 Task 保留自己的状态与依据。文档更新后，点击刷新记录。
               <span>左右滚动查看全部阶段。</span>
             </p>
           </>
