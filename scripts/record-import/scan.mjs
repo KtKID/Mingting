@@ -6,7 +6,9 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { stripCredentials } from './normalize-remote.mjs';
 
-const ITEM_SUMMARY_MAX = 200;
+// 摘要上限：正式流程由明庭 resolve_project 返回（服务端配置 records.summaryMaxChars），连不上明庭时用默认 500
+export const DEFAULT_SUMMARY_MAX = 500;
+let summaryMax = DEFAULT_SUMMARY_MAX;
 const TITLE_MAX = 50;
 const STATUS_RE = /^>\s*(?:\*\*)?状态(?:\*\*)?\s*[：:]?\s*(.+)$/;
 const SKIP_DIRS = new Set(['evidence', 'node_modules', '.git']);
@@ -18,11 +20,11 @@ const GENERIC_TITLES = new Set(['开发清单', '清单', '开发与验收顺序
 // 按字（码点）计长度与截断
 const chars = (s) => Array.from(s);
 
-// 摘要截断：超出 200 字时以 … 结尾，总长不超过 200
+// 摘要截断：超出上限时以 … 结尾，总长不超过上限
 function clipSummary(text) {
   const arr = chars(text);
-  if (arr.length <= ITEM_SUMMARY_MAX) return text;
-  return arr.slice(0, ITEM_SUMMARY_MAX - 1).join('') + '…';
+  if (arr.length <= summaryMax) return text;
+  return arr.slice(0, summaryMax - 1).join('') + '…';
 }
 
 // 标题截断：直接截到 50 字
@@ -360,7 +362,9 @@ function computeFeats({ taskDoc, moduleName, ownItem, lines, scenarioCells, ctx,
   return out;
 }
 
-export function scanProject(root) {
+export function scanProject(root, { summaryMax: max = DEFAULT_SUMMARY_MAX } = {}) {
+  if (!Number.isInteger(max) || max < 2) throw new Error(`摘要上限须为不小于 2 的整数：${max}`);
+  summaryMax = max;
   const rootAbs = resolve(root);
   if (!existsSync(rootAbs)) throw new Error(`项目目录不存在：${rootAbs}`);
   const warnings = [];

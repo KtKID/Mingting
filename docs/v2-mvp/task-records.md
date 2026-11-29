@@ -1,4 +1,6 @@
-# 明庭任务记录方案（v0.4，2026-11-29）
+# 明庭任务记录方案（v0.5，2026-11-29）
+
+v0.5 变更：摘要上限改为 500 字，由服务端配置 `records.summaryMaxChars` 决定，`resolve_project` 把上限返回给调用方；新增批量导入工具 `import_records`；导入脚本正式版放进 x-mingting-tools skill。
 
 v0.4 变更：新增「快记」——零散任务（如克隆仓库并总结）一次调用直接记成「已完成」，不需要文档、事项和验收；每个账号自带一个「杂项」项目。
 
@@ -54,7 +56,7 @@ v0.2 变更：抢单和接手改为"发现有人在做就问用户"，由 skill 
 | id | | 如 `I-7f3a` |
 | project_id | | |
 | title | ≤50 字 | |
-| summary | ≤200 字 | |
+| summary | ≤ 摘要上限（默认 500 字） | |
 | doc | 项目内相对路径 | 如 `docs/spec/units/catapult/spec.md` |
 | archived | bool | 归档开关，不算状态 |
 | created_at | | |
@@ -79,7 +81,7 @@ v0.2 变更：抢单和接手改为"发现有人在做就问用户"，由 skill 
 | quick | bool | 快记任务为 true |
 | refs | 快记任务用，≤3 个，每个 ≤200 字 | 相关的外部地址或本机路径，如被克隆仓库的 GitHub 地址 |
 | branch | 可空 | 文档所在分支；交给其他设备时必填 |
-| summary | ≤200 字 | 最新摘要 |
+| summary | ≤ 摘要上限（默认 500 字） | 最新摘要 |
 | assignee | 如 `codex@mac` | 当前执行者，格式 `harness@设备` |
 | status | 见第 4 节 | 由最新事件推导 |
 | metrics | ≤8 项键值对，键 ≤20 字，值 ≤40 字 | 产物关键指标，如 `面数: 3200`。每次更新按键覆盖、未传的键保留；token 在已验收时写最终值 |
@@ -114,11 +116,11 @@ v0.2 变更：抢单和接手改为"发现有人在做就问用户"，由 skill 
 
 ## 5. MCP 工具
 
-共 8 个。所有写操作都返回记录的当前完整快照，以及 `changed: true/false`（这次调用有没有真的改动记录）。
+共 9 个。所有写操作都返回记录的当前完整快照，以及 `changed: true/false`（这次调用有没有真的改动记录）。
 
 | 工具 | 入参 | 返回 | 幂等规则 |
 |---|---|---|---|
-| `resolve_project` | `git_remote?`（原始输出）, `local_root?`, `name?` | project | 规整后的 remote（或 local_root）已存在则返回已有项目；不存在则新建 |
+| `resolve_project` | `git_remote?`（原始输出）, `local_root?`, `name?` | project + `limits` | 规整后的 remote（或 local_root）已存在则返回已有项目；不存在则新建。`limits` 是当前字段上限（如 `summary_max: 500`），调用方按它截断，见 5.1 |
 | `record_item` | `project_id, title, summary, doc` | item | 同一 `project_id + doc` 已存在则返回已有事项 |
 | `update_item` | `item_id, title?, summary?, doc?, archived?` | item | 值和当前一致时视为成功、不做改动 |
 | `record_task` | `project_id, item_id?, title, type, phase?, feats?, fixes?, doc, branch?, summary, assignee?` | task | 同一 `project_id + doc` 已存在则返回已有任务。带 assignee 时直接创建为进行中（本地自己登记自己做，省两次调用）；不带则为待开始。挂到已归档事项下时，自动取消该事项的归档 |
@@ -126,6 +128,14 @@ v0.2 变更：抢单和接手改为"发现有人在做就问用户"，由 skill 
 | `update_task_record` | `task_id, to?, actor, takeover?, summary?, metrics?, accepted_by?, acceptance_note?, doc?, branch?` | task + changed | 目标状态和 actor 都与当前一致时返回 `changed: false`、不做改动（便于网络重试）；违反第 4 节规则时返回 `conflict` 和当前执行信息 |
 | `list_task_records` | `project_id, item_id?, status?, include_archived?` | 列表（只含摘要字段），默认按最近更新排序、排除已验收 | 只读 |
 | `get_task_record` | `task_id` | 任务完整记录 + 所属事项摘要 + 事件时间线 | 只读。接手或继续之前用它拿全部上下文，用户不用转述 |
+
+| `import_records` | `project_id, plan`（导入脚本生成的事项和任务列表） | 新建数 / 已存在数 / 逐条结果 | 历史导入专用，一次提交整份计划。服务端逐条校验后写库，按「项目 + 文档路径」幂等，**只补缺**，已有记录一律不动。允许直接写入导入映射出的状态（如已验收、验收人「历史导入」），普通 `record_task` 不允许这样做 |
+
+### 5.1 字段上限
+
+- 上限只在服务端配置一处：`config.yaml` 的 `records.summaryMaxChars`，默认 500；标题 50 字、指标 8 项等其他上限同样放在 `records` 段。
+- `resolve_project` 把当前上限放在返回的 `limits` 里。导入脚本、agent 写摘要前按它截断，超过一律截成「上限减 1 个字 + …」。
+- 调用方连不上明庭时按默认 500 截断；服务端仍会校验，超长直接拒绝。改了配置之后，只要调用方是先 resolve 再提交，就不会出现两边不一致。
 
 - 文档改名或挪位置：用 `update_item` / `update_task_record` 传入新的 `doc`。
 - 错误信息要让 agent 能直接看懂下一步，例如"已被 codex@mac 接单"。
@@ -209,7 +219,7 @@ spec（事项文档）底部：
 | "可以了" / "合进去吧" | F6 验收 |
 | "先不做了" | F7 搁置 |
 | "交给另一台设备做" | F8 交出 |
-| "把这个项目的历史导入明庭" / "补扫一下" | F9 导入历史：在本设备运行导入脚本（见 12.2），把导入报告的计数和 warnings 摘要告诉用户 |
+| "把这个项目的历史导入明庭" / "补扫一下" | F9 导入历史：在本设备运行 x-mingting-tools 自带的导入脚本（见 12.2），把导入报告的计数和 warnings 摘要告诉用户 |
 | 做完一件没有交付文档、但有实际动作的零散任务（克隆、下载、查看、整理、发送），或用户说"记一下" | F10 快记 |
 
 每个流程的第一步都是 **F0 定位项目**：读 `.mingting`，没有或 remote 对不上就调 `resolve_project`，写入 `.mingting` 并加进 exclude（见 7.1）。
@@ -246,7 +256,7 @@ spec（事项文档）底部：
 **F10 快记：**
 1. 什么时候记：做了实际动作（克隆、下载、查服务器、整理文件、发东西）才记，纯问答不记；用户说"记一下"就一定记。
 2. 记到哪个项目：当前目录是已登记的项目仓库，就记到这个项目；否则不传 project_id，记到「杂项」。
-3. 任务做完后调一次 `quick_record`：标题 ≤50 字，摘要 ≤200 字（写结论，不写过程），refs 放被处理对象的地址（如仓库 URL）。
+3. 任务做完后调一次 `quick_record`：标题 ≤50 字，摘要不超过上限（默认 500 字，写结论，不写过程），refs 放被处理对象的地址（如仓库 URL）。
 4. 不往任何文件写 id，也不再更新状态。告诉用户一句"已记到明庭 T-xx"。
 5. 明庭连不上就跳过，不补记。快记只是留个记录，丢一条也可以接受。
 
@@ -321,10 +331,18 @@ x-mingting-tools 里要为各任务类型列出**推荐指标清单**（不强�
 
 ### 12.2 导入器放在本地执行
 
-服务器读不到各设备的文件，所以导入器是一个**在文档所在设备上运行的脚本**，读文档后调用登记工具批量写入。本机部署时，web 按钮直接调用它；服务器部署时，由 x-mingting-tools 的 F9「导入历史」交给那台设备上的 agent 去跑。两种部署共用同一份代码。
+服务器读不到各设备的文件，所以导入器是一个**在文档所在设备上运行的脚本**：
+
+1. 调 `resolve_project` 拿到 project_id 和字段上限；
+2. 读文档，生成导入计划，摘要按上限截断；
+3. 调 `import_records` 把整份计划交给明庭，由服务端校验后写库。
+
+- **脚本放在 x-mingting-tools skill 的 `scripts/` 下。**要导入的通常是别的项目，那台设备上不一定有明庭仓库，但都装了这个 skill。agent 走 F9 时用 `node` 直接运行，不需要 npm script。
+- 明庭本机部署时，web 的「添加项目」「补扫」按钮也调用这一份脚本，脚本路径在 `config.yaml` 的 `records.importerPath` 里配置。
+- 导入脚本不直接碰数据库，本机部署和服务器部署都走同一条路。
 
 - **不回写文档**：导入时不往文档底部写 id。之后 agent 进到文档、发现底部没有 id，走 F2 登记，路径幂等会直接返回导入时建好的 id，这时再写进去。
-- 原型：`scripts/record-import/`（零依赖 Node 脚本：normalize-remote、store、scan、import 加测试，29 个用例），用 big-rts 的 city-building 和明庭自身 docs 两份真实文档验证通过。
+- 原型：明庭仓库的 `scripts/record-import/`（零依赖 Node 脚本，30 个用例），用 big-rts 的 city-building 和明庭自身 docs 两份真实文档验证通过。原型的 `store.mjs` 自带一个本地库，只用来验证扫描规则；正式版以 `scan.mjs` 和 `normalize-remote.mjs` 为基础迁进 skill，改成调用 `import_records`，迁移完成后删掉原型。
 
 ### 12.3 扫描规则
 
@@ -335,7 +353,7 @@ x-mingting-tools 里要为各任务类型列出**推荐指标清单**（不强�
 | 任务 | `tasks/<目录>/dev-checklist.md` 和 `tasks/*.md`；**排除 `evidence/` 和 README.md** |
 | 任务标题 | 取「·」后的部分；后面是"开发清单"这类通用词时用目录名；单文件格式「任务：X」取 X |
 | feats | 来源三种：全文链接锚点、头部与第一节的裸写（区间 `A1–A3`、`feat66/67` 要展开）、「场景回指」列。**只认功能编号清单里有的**，D1/T1/C2/R1 不收；别的模块的编号带前缀 |
-| 摘要 | 依次取「本轮范围」、「目标」一节、头部之后第一段正文，截到 200 字 |
+| 摘要 | 依次取「本轮范围」、「目标」一节、头部之后第一段正文，按上限截断（默认 500 字） |
 | 创建日期 | 依次取 `> 创建:`、`创建于`、行内的「创建：」、头部日期，最后取 git 首次提交日期 |
 | 指标 | 任务目录下有 `evidence/coverage.json` 时，记覆盖率和测试结果 |
 
@@ -368,11 +386,12 @@ x-mingting-tools 里要为各任务类型列出**推荐指标清单**（不强�
 | # | 改什么 | 位置 | 说明 |
 |---|---|---|---|
 | 1 | 新增四张表 | `src/server/storage/store.ts` | projects / items / task_records / record_events（事件只追加），移植原型 `store.mjs` |
-| 2 | 共享 schema | 新建 `src/shared/task-records.ts` | zod 定义状态枚举、字段上限、8 个工具的入参和出参 |
-| 3 | 记录服务 | `src/server/records/` 新 service | 第 5 节 8 个操作（含 takeover、conflict、changed、快记）；账号初始化时建好「杂项」项目；remote 规整移植原型 `normalize-remote` |
-| 4 | MCP 工具 | `src/server/records/transport.ts` | `registerRecordTools` 改注册新工具，`sync_project_records` 下线 |
+| 2 | 共享 schema | 新建 `src/shared/task-records.ts` | zod 定义状态枚举、字段上限、9 个工具的入参和出参 |
+| 3 | 记录服务 | `src/server/records/` 新 service | 第 5 节 9 个操作（含 takeover、conflict、changed、快记、批量导入），上限读 `records` 配置；账号初始化时建好「杂项」项目；remote 规整移植原型 `normalize-remote` |
+| 4 | MCP 工具 | `src/server/records/transport.ts` | `registerRecordTools` 改注册新工具（含 `import_records`，`resolve_project` 返回 `limits`），`sync_project_records` 下线 |
 | 5 | 去掉定时扫描 | `src/server/records/service.ts` | 删掉 `ProjectRecords` 的 `setInterval`；旧 `project_records` 表弃用，历史用新导入器重导 |
-| 6 | 导入器入仓 | 原型移入仓库并加 npm script | 本机部署时 web 的"添加项目""补扫"调用它 |
+| 6 | 导入脚本正式版 | x-mingting-tools 的 `scripts/` | 以原型 `scan.mjs`、`normalize-remote.mjs` 为基础，写库改为调 `import_records`；完成后删除明庭仓库里的原型 |
+| 6b | 记录配置 | `config.yaml`、`src/server/config.ts` | 新增 `records` 段：`summaryMaxChars`（默认 500）等字段上限，以及本机部署用的 `importerPath` |
 | 7 | web 树状页面 | `src/web/project-records.tsx`、`browser-api/router.ts` | 按 12.5 改；加"添加项目""补扫"按钮和读取路由 |
 | 8 | 测试 | `tests/project-records*.ts` | 换成新服务、MCP 工具和导入的用例 |
 

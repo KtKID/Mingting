@@ -8,12 +8,12 @@ import { mkdirSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import { normalizeRemote } from './normalize-remote.mjs';
 
-// 合法状态只有这六个
-export const STATUSES = ['待开始', '已接单', '进行中', '待验收', '已验收', '搁置'];
+// 合法状态共七个；「已完成」只给快记用，导入器不会产生它
+export const STATUSES = ['待开始', '已接单', '进行中', '待验收', '已验收', '搁置', '已完成'];
 
 const LIMITS = {
   title: 50,
-  summary: 200,
+  summary: 500,
   metricCount: 8,
   metricKey: 20,
   metricValue: 40,
@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS task_records (
   feats        TEXT NOT NULL DEFAULT '[]',
   doc          TEXT NOT NULL,
   summary      TEXT NOT NULL DEFAULT '',
-  status       TEXT NOT NULL CHECK (status IN ('待开始','已接单','进行中','待验收','已验收','搁置')),
+  status       TEXT NOT NULL CHECK (status IN ('待开始','已接单','进行中','待验收','已验收','搁置','已完成')),
   assignee     TEXT,
   created_at   TEXT,
   source       TEXT,

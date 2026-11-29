@@ -14,7 +14,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeRemote } from './normalize-remote.mjs';
 import { RecordStore } from './store.mjs';
-import { scanProject } from './scan.mjs';
+import { scanProject, DEFAULT_SUMMARY_MAX } from './scan.mjs';
 import { runImport } from './import.mjs';
 
 // 仓库根目录：本文件在 scripts/record-import/ 下，往上两级
@@ -111,17 +111,17 @@ test('真实项目导入：状态、phase 与指标符合映射规则', { skip: 
   store.close();
 });
 
-test('真实项目导入：没有任何任务标题是通用词「开发清单」，所有 summary 都不超过 200 字', { skip: bigrtsSkip }, () => {
+test('真实项目导入：没有任何任务标题是通用词「开发清单」，所有 summary 都不超过 500 字', { skip: bigrtsSkip }, () => {
   const store = new RecordStore(':memory:');
   const plan = scanProject(FIXTURE);
   const report = runImport(store, plan);
   for (const t of report.tasks.list) {
     assert.notEqual(t.title, '开发清单');
-    assert.ok(Array.from(t.summary).length <= 200, `任务摘要超长：${t.title}`);
+    assert.ok(Array.from(t.summary).length <= 500, `任务摘要超长：${t.title}`);
   }
   // 事项摘要不在报告里，直接检查计划
   for (const it of plan.items) {
-    assert.ok(Array.from(it.summary).length <= 200, `事项摘要超长：${it.title}`);
+    assert.ok(Array.from(it.summary).length <= 500, `事项摘要超长：${it.title}`);
     assert.ok(Array.from(it.title).length <= 50);
   }
   store.close();
@@ -174,9 +174,9 @@ test('字段超长与非法状态时 store 抛错', () => {
   const base = { projectId, title: '标题', doc: 'a.md', type: '开发' };
 
   assert.throws(() => store.recordItem({ projectId, title: '字'.repeat(51), doc: 'i.md' }), /超过 50 字/);
-  assert.throws(() => store.recordItem({ projectId, title: 't', summary: '字'.repeat(201), doc: 'i.md' }), /超过 200 字/);
+  assert.throws(() => store.recordItem({ projectId, title: 't', summary: '字'.repeat(501), doc: 'i.md' }), /超过 500 字/);
   assert.throws(() => store.recordTask({ ...base, title: '字'.repeat(51) }), /超过 50 字/);
-  assert.throws(() => store.recordTask({ ...base, summary: '字'.repeat(201) }), /超过 200 字/);
+  assert.throws(() => store.recordTask({ ...base, summary: '字'.repeat(501) }), /超过 500 字/);
   assert.throws(() => store.recordTask({ ...base, status: '完成' }), /非法状态/);
   assert.throws(
     () => store.recordTask({ ...base, metrics: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`k${i}`, 'v'])) }),
@@ -408,4 +408,25 @@ test('编号不在清单：引用了不存在的 feat 编号时不收，并写 w
   const z = plan.tasks.find((t) => t.doc.includes('/z/'));
   assert.deepEqual(z.feats, ['feat01']);
   assert.ok(plan.warnings.some((w) => w.includes('引用了 feat09') && w.includes('没有这个编号')));
+});
+
+test('摘要上限：默认 500，可由调用方按明庭返回的值传入；快记状态「已完成」合法', () => {
+  assert.equal(DEFAULT_SUMMARY_MAX, 500);
+  const root = makeTempDir('summary-max');
+  mkdirSync(join(root, 'docs', 'spec', 'demo'), { recursive: true });
+  writeFileSync(join(root, 'docs', 'spec', 'demo', 'spec.md'), `# 演示\n\n${'长'.repeat(600)}\n`);
+  const byDefault = scanProject(root);
+  assert.equal(Array.from(byDefault.items[0].summary).length, 500);
+  assert.ok(byDefault.items[0].summary.endsWith('…'));
+  const custom = scanProject(root, { summaryMax: 20 });
+  assert.equal(Array.from(custom.items[0].summary).length, 20);
+  // 上一次调用传入的上限不会残留到下一次
+  assert.equal(Array.from(scanProject(root).items[0].summary).length, 500);
+  assert.throws(() => scanProject(root, { summaryMax: 1 }), /摘要上限/);
+
+  const store = new RecordStore(':memory:');
+  const project = store.resolveProject({ localRoot: root, name: 'demo' });
+  const r = store.recordTask({ projectId: project.id, title: '快记', type: '杂项', doc: 'quick/1', summary: '克隆并总结', status: '已完成' });
+  assert.equal(r.task.status, '已完成');
+  store.close();
 });

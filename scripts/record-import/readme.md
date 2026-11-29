@@ -12,7 +12,7 @@
 
 - 只读文档，不改文档，也不改项目的 git 状态。
 - 只补缺：同一个库再次导入，已有的事项和任务不会被改动，状态和摘要都保留。
-- 现在是命令行原型，要在能读到文档的那台机器上运行。还没有接入网页按钮，也没有写进明庭的正式数据库（见「待确认」）。
+- 现在是命令行原型，要在能读到文档的那台机器上运行。还没有接入网页按钮，也没有写进明庭的正式数据库：正式版放进 x-mingting-tools skill，改为调用明庭的 `import_records` 批量导入工具写库，见 [第 12.2 节](../../docs/v2-mvp/task-records.md#122-导入器放在本地执行)。
 
 ## 设计理念
 
@@ -73,6 +73,7 @@ store.close();
 - 项目目录不存在：程序以未捕获的错误退出，退出码为 1，错误信息里写着「项目目录不存在」。原型没有另做友好提示。
 - 项目里没有 `docs/spec`：不报错，返回空计划。
 - 数据库所在的目录不存在：会自动创建。
+- 摘要上限：默认 500 字，可用 `--summary-max N` 改。正式版里这个值由明庭 `resolve_project` 返回，不由使用者手填。
 
 测试：
 
@@ -112,13 +113,13 @@ RECORD_IMPORT_BIGRTS=/path/to/big-rts node --test 'scripts/record-import/*.test.
 **实现原理**：`RecordStore` 创建时打开数据库（可以是文件，也可以是 `':memory:'` 内存库），开启外键，建好 `projects`、`items`、`task_records`、`record_events` 四张表。写入一条记录的流程是：
 
 1. 确认项目存在。
-2. 按字检查字段（中文一个字算 1）：标题不超过 50 字，摘要不超过 200 字，指标最多 8 项，键不超过 20 字，值不超过 40 字。状态必须是六个合法值之一。
+2. 按字检查字段（中文一个字算 1）：标题不超过 50 字，摘要不超过 500 字，指标最多 8 项，键不超过 20 字，值不超过 40 字。状态必须是七个合法值之一（「已完成」只给快记用，导入器不会产生它）。
 3. 按「项目 + 文档路径」查找。找到就原样返回，`changed` 为 `false`，不改任何字段。
 4. 找不到就在一个事务（一组写入要么全部成功，要么全部不生效）里插入记录，并写一条「新建」事件。事件的操作人默认是 `system`，导入时是 `导入`。
 
 ID 由前缀（`P`、`I`、`T`）加 4 位随机字符组成，撞号时最多重试 50 次。
 
-**设计取舍**：幂等靠「项目 + 文档路径」，不靠 ID，所以重跑导入不会产生重复记录。事件表用触发器禁止修改和删除，任务的状态由事件推导，历史完整可追溯。代价是字段超长直接抛错，不做截断，调用方要先整理好内容（导入器的做法见 `scan.mjs`）。这个库是单机文件，适合原型；正式版要移植进 `src/server/storage/store.ts`，见 [第 12.6 节](../../docs/v2-mvp/task-records.md#126-明庭改动清单按实现顺序) 第 1 条和「待确认」。
+**设计取舍**：幂等靠「项目 + 文档路径」，不靠 ID，所以重跑导入不会产生重复记录。事件表用触发器禁止修改和删除，任务的状态由事件推导，历史完整可追溯。代价是字段超长直接抛错，不做截断，调用方要先整理好内容（导入器的做法见 `scan.mjs`）。这个库是单机文件，只用来验证扫描规则。正式版的表结构在明庭的 `src/server/storage/store.ts` 里，导入脚本不再直接写库，改为调用 `import_records` 交给服务端，见 [第 12.6 节](../../docs/v2-mvp/task-records.md#126-明庭改动清单按实现顺序) 第 1、6 条。
 
 #### 关键函数
 
@@ -144,13 +145,13 @@ ID 由前缀（`P`、`I`、`T`）加 4 位随机字符组成，撞号时最多�
 
 **实现原理**：按顺序做这几件事：
 
-1. 扫描 `docs/spec` 下的所有 `spec.md`，跳过 `evidence`、`node_modules`、`.git`。每个 spec 生成一个事项：标题取第一个 `#` 标题，摘要取标题后的第一段（截到 200 字）。功能编号清单取 `## featNN` 标题；没有的话，去「功能正文」链接的文档里找 `## A1` 这类标题。
+1. 扫描 `docs/spec` 下的所有 `spec.md`，跳过 `evidence`、`node_modules`、`.git`。每个 spec 生成一个事项：标题取第一个 `#` 标题，摘要取标题后的第一段（按上限截断，默认 500 字）。功能编号清单取 `## featNN` 标题；没有的话，去「功能正文」链接的文档里找 `## A1` 这类标题。
 2. 对每个 `tasks` 目录，子目录里的 `dev-checklist.md` 和单个 `.md` 任务文件各生成一个任务。`README.md` 跳过。
 3. 解析任务标题：取「·」后面的部分；后面是「开发清单」这类通用词时用目录名。
 4. 解析状态：先看头部前 30 行的「> 状态」行，按映射规则转成六个状态之一；没有或写「未知」时，按任务表的符号推导；认不出就导入为「搁置」。状态是「已完成」但同一行出现「未通」「未验」或 🟡 时，降为「待验收」。
 5. 解析期（头部的 `N 期`）、创建日期（多种写法，最后才用 git 首次提交的日期）、归属的 spec（头部的 `> spec:` 行，没有则用同模块的 `spec.md`）。
 6. 抽取功能编号 feats：来源有三种，全文链接的锚点、头部和第一节里的裸写、任务表的「场景回指」列。只收功能编号清单里有的编号，别的模块的编号带上模块前缀。
-7. 摘要按「本轮范围」、「目标」一节、头部之后第一段正文的顺序取，截到 200 字。第一段是表格时留空并写 warning。
+7. 摘要按「本轮范围」、「目标」一节、头部之后第一段正文的顺序取，按上限截断，默认 500 字。第一段是表格时留空并写 warning。
 8. 指标：任务目录下有 `evidence/coverage.json` 时，记下覆盖率和测试结果。
 9. 任务按文档路径排序，返回 `{ project, items, tasks, warnings }`。
 
@@ -160,20 +161,20 @@ ID 由前缀（`P`、`I`、`T`）加 4 位随机字符组成，撞号时最多�
 
 | 函数 | 负责什么 | 主要输入和结果 | 关键处理或限制 |
 |---|---|---|---|
-| [`scanProject`](./scan.mjs#L363) | 扫描项目，生成导入计划 | 输入项目根目录，返回 `{ project, items, tasks, warnings }` | 项目目录不存在时抛错；没有 `docs/spec` 时返回空计划 |
-| [`parseTask`](./scan.mjs#L477) | 解析一个任务文件，得到任务计划项 | 输入文件路径和上下文，返回任务对象（标题、状态、feats、摘要等） | 所有警告直接写进共享的 warnings；状态和摘要的降级规则在这里执行 |
-| [`computeFeats`](./scan.mjs#L273) | 从链接、正文和场景回指列抽出功能编号 | 输入任务文档的内容，返回编号集合 | 只收功能编号清单里的编号；编号不在清单里时写 warning，不收录 |
-| [`featureListOf`](./scan.mjs#L223) | 得到一个事项的功能编号清单 | 输入 spec 的行，返回编号数组和功能正文文档列表 | 先看 `## featNN` 标题；没有时才去功能正文链接的文档里找 |
-| [`mapStatus`](./scan.mjs#L151) | 把状态行的文字映射成六个状态之一 | 输入状态文字，返回 `{ status, accepted }` 或 `null` | 「已验证」「已完成」映射为已验收；「已实现」映射为待验收；认不出返回 `null` |
-| [`deriveFromTable`](./scan.mjs#L171) | 没有状态行时，按任务表的符号推导状态 | 输入状态列的单元格，返回状态和一行统计摘要或 `null` | 全部 🟢 或 ✅ 为已验收；有 🔴 或 🟡 为待验收；有 ▶️，或已完成与待开始混在一起为进行中；只有 ⏳ 为待开始；其余返回 `null`，由调用方按搁置处理 |
-| [`titleOf`](./scan.mjs#L465) | 从一级标题得到任务标题 | 输入标题文字、文件类型、目录名，返回标题 | 「·」后为空或是通用词时用目录名；单文件的「任务：X」取 X；最多 50 字 |
-| [`readMetrics`](./scan.mjs#L186) | 读取覆盖率和测试结果 | 输入 `coverage.json` 的路径，返回指标对象 | 文件不存在返回空对象；解析失败写 warning 并返回空对象 |
-| [`readTaskTables`](./scan.mjs#L129) | 解析文件里的表格，只保留任务行 | 输入文件的行，返回表头和任务行 | 只保留以 T 开头的行，分隔行跳过 |
-| [`collect`](./scan.mjs#L65) | 递归列出目录下的文件和子目录 | 输入绝对路径，返回文件和目录列表 | 跳过 `evidence`、`node_modules`、`.git` |
-| [`readGitRemote`](./scan.mjs#L37) | 读取远程地址，去掉凭据 | 输入项目根目录，返回地址或 `null` | 只执行 `git config --get`；没有远程或不是 git 仓库时返回 `null` |
-| [`readGitFirstAdded`](./scan.mjs#L50) | 读取文档第一次进入 git 的日期 | 输入根目录和文档路径，返回日期或 `null` | 只执行 `git log`，是创建日期的最后兜底 |
+| [`scanProject`](./scan.mjs#L365) | 扫描项目，生成导入计划 | 输入项目根目录，返回 `{ project, items, tasks, warnings }` | 项目目录不存在时抛错；没有 `docs/spec` 时返回空计划 |
+| [`parseTask`](./scan.mjs#L421) | 解析一个任务文件，得到任务计划项 | 输入文件路径和上下文，返回任务对象（标题、状态、feats、摘要等） | 所有警告直接写进共享的 warnings；状态和摘要的降级规则在这里执行 |
+| [`computeFeats`](./scan.mjs#L275) | 从链接、正文和场景回指列抽出功能编号 | 输入任务文档的内容，返回编号集合 | 只收功能编号清单里的编号；编号不在清单里时写 warning，不收录 |
+| [`featureListOf`](./scan.mjs#L225) | 得到一个事项的功能编号清单 | 输入 spec 的行，返回编号数组和功能正文文档列表 | 先看 `## featNN` 标题；没有时才去功能正文链接的文档里找 |
+| [`mapStatus`](./scan.mjs#L153) | 把状态行的文字映射成六个状态之一 | 输入状态文字，返回 `{ status, accepted }` 或 `null` | 「已验证」「已完成」映射为已验收；「已实现」映射为待验收；认不出返回 `null` |
+| [`deriveFromTable`](./scan.mjs#L173) | 没有状态行时，按任务表的符号推导状态 | 输入状态列的单元格，返回状态和一行统计摘要或 `null` | 全部 🟢 或 ✅ 为已验收；有 🔴 或 🟡 为待验收；有 ▶️，或已完成与待开始混在一起为进行中；只有 ⏳ 为待开始；其余返回 `null`，由调用方按搁置处理 |
+| [`titleOf`](./scan.mjs#L469) | 从一级标题得到任务标题 | 输入标题文字、文件类型、目录名，返回标题 | 「·」后为空或是通用词时用目录名；单文件的「任务：X」取 X；最多 50 字 |
+| [`readMetrics`](./scan.mjs#L188) | 读取覆盖率和测试结果 | 输入 `coverage.json` 的路径，返回指标对象 | 文件不存在返回空对象；解析失败写 warning 并返回空对象 |
+| [`readTaskTables`](./scan.mjs#L131) | 解析文件里的表格，只保留任务行 | 输入文件的行，返回表头和任务行 | 只保留以 T 开头的行，分隔行跳过 |
+| [`collect`](./scan.mjs#L67) | 递归列出目录下的文件和子目录 | 输入绝对路径，返回文件和目录列表 | 跳过 `evidence`、`node_modules`、`.git` |
+| [`readGitRemote`](./scan.mjs#L39) | 读取远程地址，去掉凭据 | 输入项目根目录，返回地址或 `null` | 只执行 `git config --get`；没有远程或不是 git 仓库时返回 `null` |
+| [`readGitFirstAdded`](./scan.mjs#L52) | 读取文档第一次进入 git 的日期 | 输入根目录和文档路径，返回日期或 `null` | 只执行 `git log`，是创建日期的最后兜底 |
 
-小型辅助函数（不单列）：`clipSummary`（摘要截到 200 字，超出时以「…」结尾）、`clipTitle`（标题截到 50 字）、`firstParagraph`、`paragraphAt`、`bodyFirstParagraph`（取正文段落，遇到表格时报告）、`extractLinks`（取 Markdown 链接，外部链接跳过）、`buildCtx`（建立事项查找表）、`bareSectionText`（取头部和第一个 `##` 小节的文字）、`symbolKind`（判断一个单元格的符号）、`firstHeadingIndex`（找第一个一级标题）。
+小型辅助函数（不单列）：`clipSummary`（摘要按上限截断，默认 500 字，超出时以「…」结尾）、`clipTitle`（标题截到 50 字）、`firstParagraph`、`paragraphAt`、`bodyFirstParagraph`（取正文段落，遇到表格时报告）、`extractLinks`（取 Markdown 链接，外部链接跳过）、`buildCtx`（建立事项查找表）、`bareSectionText`（取头部和第一个 `##` 小节的文字）、`symbolKind`（判断一个单元格的符号）、`firstHeadingIndex`（找第一个一级标题）。
 
 ### import.mjs
 
@@ -194,9 +195,9 @@ ID 由前缀（`P`、`I`、`T`）加 4 位随机字符组成，撞号时最多�
 
 | 函数 | 负责什么 | 主要输入和结果 | 关键处理或限制 |
 |---|---|---|---|
-| [`runImport`](./import.mjs#L11) | 把导入计划写进库，返回报告 | 输入 store 和计划，返回 `{ project, items, tasks, warnings }` | 按「项目、事项、任务」的顺序写入；每项记录 `created`、`existing` 计数 |
-| [`parseArgs`](./import.mjs#L73) | 解析命令行参数 | 输入参数数组，返回 `{ root, db, dryRun }` | 出现多余的位置参数时抛错 |
-| [`main`](./import.mjs#L85) | 命令行主流程 | 读取命令行参数，输出 JSON | 参数错误退出码为 2；非 dry-run 没有 `--db` 时退出码为 2 |
+| [`runImport`](./import.mjs#L12) | 把导入计划写进库，返回报告 | 输入 store 和计划，返回 `{ project, items, tasks, warnings }` | 按「项目、事项、任务」的顺序写入；每项记录 `created`、`existing` 计数 |
+| [`parseArgs`](./import.mjs#L74) | 解析命令行参数 | 输入参数数组，返回 `{ root, db, dryRun }` | 出现多余的位置参数时抛错 |
+| [`main`](./import.mjs#L87) | 命令行主流程 | 读取命令行参数，输出 JSON | 参数错误退出码为 2；非 dry-run 没有 `--db` 时退出码为 2 |
 
 ### record-import.test.mjs
 
@@ -224,7 +225,7 @@ ID 由前缀（`P`、`I`、`T`）加 4 位随机字符组成，撞号时最多�
 | Spec 文件 | 定义了什么 | 与模块的关系及依据 |
 |---|---|---|
 | [方案第 3 节 数据模型](../../docs/v2-mvp/task-records.md#3-数据模型) | 项目、事项、任务、事件四层及字段上限 | 已核对：`store.mjs` 的四张表和字数上限与其一致。规划部分：`fixes`、`quick`、`refs`、`branch`、`acceptance_note` 等字段原型未实现 |
-| [方案第 4 节 任务状态](../../docs/v2-mvp/task-records.md#4-任务状态) | 状态流转，包括接单、接手、快记 | 部分已核对：六个状态与 `store.mjs` 第 12 行一致。规划部分：接单、接手和冲突返回原型未实现；快记的「已完成」见「待确认」 |
+| [方案第 4 节 任务状态](../../docs/v2-mvp/task-records.md#4-任务状态) | 状态流转，包括接单、接手、快记 | 部分已核对：七个状态（含快记的「已完成」）与 `store.mjs` 的 `STATUSES` 一致。规划部分：接单、接手和冲突返回原型未实现 |
 | [方案第 5 节 MCP 工具](../../docs/v2-mvp/task-records.md#5-mcp-工具) | 8 个登记和查询工具 | 规划：原型没有 MCP 工具，只有 `store.mjs` 中对应的存储函数 |
 | [方案第 6 节 remote 地址规整](../../docs/v2-mvp/task-records.md#6-remote-地址规整服务端负责) | 把 git 远程地址统一成「主机/路径」 | 已核对：`normalize-remote.mjs` 实现同一规则，结果不含凭据 |
 | [方案第 11 节 与现有代码的关系](../../docs/v2-mvp/task-records.md#11-与现有代码的关系bb3a59c) | 定时扫描取消，改为一次性历史导入；新增四张表 | 已核对：本原型是该节「一次性历史导入」的落地 |
@@ -233,28 +234,13 @@ ID 由前缀（`P`、`I`、`T`）加 4 位随机字符组成，撞号时最多�
 | [方案第 12.3 节 扫描规则](../../docs/v2-mvp/task-records.md#123-扫描规则) | 事项、任务、feats、摘要、创建日期、指标的读取规则 | 已核对：`scan.mjs` 按该表实现，feats 只收清单里的编号 |
 | [方案第 12.4 节 状态映射](../../docs/v2-mvp/task-records.md#124-状态映射任务都打上来源导入标签) | 状态行和任务表的映射，以及「未通」等情况降为待验收 | 已核对：`scan.mjs` 的 `mapStatus`、`deriveFromTable` 和降级规则与其一致 |
 | [方案第 12.5 节 web 树状展示](../../docs/v2-mvp/task-records.md#125-web-树状展示) | 项目、事项、任务的树状页面 | 规划：原型没有 web 页面 |
-| [方案第 12.6 节 改动清单](../../docs/v2-mvp/task-records.md#126-明庭改动清单按实现顺序) | 第 1 条移植进 `store.ts`，第 6 条导入器入仓并加 npm script | 规划：尚未实施，相关问题见「待确认」第 2、3 条 |
+| [方案第 12.6 节 改动清单](../../docs/v2-mvp/task-records.md#126-明庭改动清单按实现顺序) | 第 1 条表结构移植进 `store.ts`；第 6 条导入脚本正式版放进 x-mingting-tools，写库改调 `import_records`；6b 条新增 `records` 配置 | 规划：尚未实施。本原型的 `scan.mjs`、`normalize-remote.mjs` 是正式版的基础，迁移完成后删除本目录 |
 | [拉取式项目记录 spec](../../docs/spec/project-records/spec.md)（feat01 按项目同步开发记录、feat03 保持状态可追溯） | 现有的定时扫描式项目记录 | 历史：方案第 11 节和第 12.1 节说明本导入器要取代它的定时扫描，spec 本身保持原样。依据还包括 [task-project-records.md](../../docs/spec/project-records/tasks/task-project-records.md) 的 D2，它描述了本机导入器的读取规则。原型只读 `dev-checklist.md` 和单文件任务，不读 `dev-report.md` |
 | [src/server/records/importer.ts](../../src/server/records/importer.ts) | 现有项目里的导入源码 | 历史：本原型参考了它第 75 行读状态行的正则，两者写法一致，但没有 import 它 |
 
-## 待确认
+## 已确认（2026-11-29）
 
-1. **状态列表里缺「已完成」（快记用）。**
-   - 问题：方案 v0.4 规定快记创建即「已完成」，是终态。原型的 `STATUSES` 只有六个，数据库的 `CHECK` 约束也没有它。要不要在原型里加上「已完成」，还是只在将来的快记路径里使用？
-   - 依据：[方案第 4 节](../../docs/v2-mvp/task-records.md#4-任务状态) 的快记说明；[方案第 3.2 节](../../docs/v2-mvp/task-records.md#32-事项-item) 也用「已完成」作为事项的显示状态。
-   - 影响：`store.mjs` 的 `STATUSES`、建表语句和 `checkStatus` 的说明。导入器不受影响，因为导入的「已完成」仍映射为已验收。
-
-2. **原型库怎么进明庭主库。**
-   - 问题：表结构移进 `src/server/storage/store.ts` 之后，导入器写的是明庭主库，还是仍然用 `--db` 指定的单独文件？
-   - 依据：[方案第 12.6 节](../../docs/v2-mvp/task-records.md#126-明庭改动清单按实现顺序) 第 1 条写明移植进 `store.ts`；第 6 条写明本机部署时网页直接调用导入器。两条都没有说导入器写哪个库。
-   - 影响：使用方式里的 `--db` 参数，以及 `RecordStore` 的说明。
-
-3. **要不要加 npm script 入口。**
-   - 问题：要不要在 `package.json` 里加一个 npm script（比如 `record-import`），让导入器可以用 `npm run` 调用？现在只能用 `node` 直接运行。
-   - 依据：[方案第 12.6 节](../../docs/v2-mvp/task-records.md#126-明庭改动清单按实现顺序) 第 6 条写明「原型移入仓库并加 npm script」。`package.json` 目前的 scripts 里没有相关条目。
-   - 影响：使用方式里的命令写法。
-
-4. **超长摘要为什么截断，而不是报错。**
-   - 问题：导入时摘要超过 200 字，现在是截成 199 字再加「…」，而不是跳过或报错。这个做法可以接受吗？
-   - 依据：`scan.mjs` 的 `clipSummary`；[方案第 2 节原则 4](../../docs/v2-mvp/task-records.md#2-原则) 写明字段长度由服务端卡死。截断发生在服务端检查之前，两者要怎么协调没有写明。
-   - 影响：`scan.mjs` 的 `clipSummary` 说明，以及 [第 12.3 节](../../docs/v2-mvp/task-records.md#123-扫描规则) 的摘要规则。
+1. **快记的「已完成」**：设计上没有问题，原型已补上。`STATUSES` 和建表约束都加了「已完成」，只给快记用；导入器不会产生它，导入来的已完成任务记为「已验收」。
+2. **怎么写进明庭的库**：导入脚本只读文档、生成计划，再调用明庭新增的批量工具 `import_records` 一次提交，由服务端校验后写库，只补缺。原型的 `store.mjs` 只作参考，不保留到正式版。见 [第 5 节](../../docs/v2-mvp/task-records.md#5-mcp-工具)。
+3. **脚本入口**：不加 npm script。正式版放进 x-mingting-tools skill 的 `scripts/`，各设备装了 skill 就能运行；明庭本机部署时，网页按钮按 `records.importerPath` 配置调用同一份脚本。见 [第 12.2 节](../../docs/v2-mvp/task-records.md#122-导入器放在本地执行)。
+4. **摘要上限**：上限是 500 字，只在服务端配置一处（`records.summaryMaxChars`）。导入脚本先调 `resolve_project`，按返回的上限截断；连不上明庭时用默认 500，服务端照样校验。原型用 `--summary-max` 参数模拟这个返回值。见 [第 5.1 节](../../docs/v2-mvp/task-records.md#51-字段上限)。
