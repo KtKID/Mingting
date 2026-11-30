@@ -260,6 +260,26 @@ test("任务记录 MCP：登记、状态、接手、快记与存储约束", asyn
   assert.equal(quickAfter.task.summary, "更新");
   assert.equal(quickAfter.events.length, quickBefore.events.length + 1);
   assert.equal(quickAfter.events.at(-1).kind, "update");
+  // 回归检查：快记支持通过 update_task_record 修正 refs，并仍遵守 refMaxCount 上限校验。
+  const quickRefsUpdated = await call("update_task_record", {
+    task_id: quick.structuredContent.task.id,
+    actor: "codex@mac",
+    refs: ["https://github.com/KtKID/bar"],
+  });
+  assert.equal(quickRefsUpdated.structuredContent.changed, true);
+  assert.deepEqual(quickRefsUpdated.structuredContent.task.refs, [
+    "https://github.com/KtKID/bar",
+  ]);
+  assert.equal(
+    (
+      await call("update_task_record", {
+        task_id: quick.structuredContent.task.id,
+        actor: "codex@mac",
+        refs: ["r1", "r2", "r3", "r4"],
+      })
+    ).structuredContent.code,
+    "limit_exceeded",
+  );
   const projectQuick = await call("quick_record", {
     ...quickArgs,
     project_id: project.id,

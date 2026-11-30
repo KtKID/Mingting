@@ -439,6 +439,7 @@ export class TaskRecordsService {
             a.metrics === undefined &&
             a.accepted_by === undefined &&
             a.acceptance_note === undefined &&
+            a.refs === undefined &&
             !a.takeover;
           if (pointerOnly) {
             const doc = a.doc ?? old.doc;
@@ -469,6 +470,7 @@ export class TaskRecordsService {
               )) &&
             (a.doc === undefined || a.doc === old.doc) &&
             (a.branch === undefined || a.branch === old.branch) &&
+            (a.refs === undefined || same(a.refs, old.refs)) &&
             !a.takeover
           )
             return { task: old, changed: false };
@@ -481,7 +483,12 @@ export class TaskRecordsService {
           other &&
           !accepting &&
           !a.takeover &&
-          (a.to || a.summary !== undefined || a.metrics || a.doc || a.branch)
+          (a.to ||
+            a.summary !== undefined ||
+            a.metrics ||
+            a.doc ||
+            a.branch ||
+            a.refs !== undefined)
         ) {
           const history = this.db.events(old.id);
           let startedAt = old.createdAt;
@@ -536,6 +543,7 @@ export class TaskRecordsService {
           acceptanceNote: a.acceptance_note ?? old.acceptanceNote,
           doc: a.doc ?? old.doc,
           branch: a.branch ?? old.branch,
+          refs: a.refs ?? old.refs,
         };
         if (same(t, old)) return { task: old, changed: false };
         t.updatedAt = now();

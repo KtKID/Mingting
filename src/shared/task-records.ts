@@ -170,6 +170,7 @@ export const inputs = {
       acceptance_note: str.optional(),
       doc: doc.optional(),
       branch: str.optional(),
+      refs: z.array(str).optional(),
     })
     .strict(),
   list_task_records: z
