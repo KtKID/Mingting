@@ -24,6 +24,8 @@ export const itemSchema = z.object({
   doc: z.string(),
   createdAt: z.string(),
   updatedAt: z.string(),
+  features: z.array(z.string()).optional(),
+  archived: z.boolean().optional(),
 });
 export const taskSchema = z.object({
   id: z.string(),
@@ -37,6 +39,7 @@ export const taskSchema = z.object({
   doc: z.string().nullable(),
   branch: z.string().nullable(),
   quick: z.boolean(),
+  imported: z.boolean().optional(),
   refs: z.array(z.string()),
   summary: z.string(),
   status: taskStatusSchema,
@@ -79,7 +82,13 @@ export const inputs = {
     })
     .strict(),
   record_item: z
-    .object({ project_id: str, title: str, summary: z.string(), doc })
+    .object({
+      project_id: str,
+      title: str,
+      summary: z.string(),
+      doc,
+      features: z.array(str).optional(),
+    })
     .strict(),
   update_item: z
     .object({
@@ -87,6 +96,48 @@ export const inputs = {
       title: str.optional(),
       summary: z.string().optional(),
       doc: doc.optional(),
+      features: z.array(str).optional(),
+      archived: z.boolean().optional(),
+    })
+    .strict(),
+  import_records: z
+    .object({
+      project_id: str,
+      plan: z
+        .object({
+          items: z.array(
+            z
+              .object({
+                doc,
+                title: str,
+                summary: z.string(),
+                features: z.array(str).optional(),
+              })
+              .strict(),
+          ),
+          tasks: z.array(
+            z
+              .object({
+                doc,
+                itemDoc: doc.optional(),
+                title: str,
+                summary: z.string(),
+                type: str,
+                phase: z.number().int().positive().optional(),
+                feats: z.array(str).optional(),
+                status: taskStatusSchema.exclude(["已完成"]),
+                createdAt: z.string().optional(),
+                metrics: z
+                  .record(
+                    z.string(),
+                    z.union([z.string(), z.number().finite()]),
+                  )
+                  .optional(),
+              })
+              .strict(),
+          ),
+        })
+        .strict(),
     })
     .strict(),
   record_task: z
@@ -155,7 +206,32 @@ export const errorSchema = z.object({
   max: z.number().optional(),
   current: z.unknown().optional(),
 });
+export const importRecordsResultSchema = z.object({
+  items: z.object({
+    created: z.number(),
+    existing: z.number(),
+    rows: z.array(
+      z.object({
+        doc: z.string(),
+        id: z.string(),
+        result: z.enum(["created", "existing"]),
+      }),
+    ),
+  }),
+  tasks: z.object({
+    created: z.number(),
+    existing: z.number(),
+    rows: z.array(
+      z.object({
+        doc: z.string(),
+        id: z.string(),
+        result: z.enum(["created", "existing"]),
+      }),
+    ),
+  }),
+});
 export const outputs = {
+  import_records: importRecordsResultSchema,
   resolve_project: z.object({
     project: projectSchema,
     limits: z.record(z.string(), z.number()),
@@ -187,3 +263,42 @@ export const outputs = {
     fixed_by: z.array(taskSchema),
   }),
 };
+
+export const taskRecordTreeTaskSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  summary: z.string(),
+  status: taskStatusSchema,
+  phase: z.number().nullable(),
+  feats: z.array(z.string()),
+  assignee: actorSchema.nullable(),
+  updatedAt: z.string(),
+  imported: z.boolean(),
+  quick: z.boolean(),
+  refs: z.array(z.string()),
+});
+export const taskRecordTreeResponseSchema = z.object({
+  projects: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      githubRepo: z.string().optional(),
+      items: z.array(
+        z.object({
+          id: z.string(),
+          title: z.string(),
+          archived: z.boolean(),
+          features: z.array(z.string()),
+          coveredFeatures: z.array(z.string()),
+          tasks: z.array(taskRecordTreeTaskSchema),
+        }),
+      ),
+      tasks: z.array(taskRecordTreeTaskSchema),
+    }),
+  ),
+});
+export type TaskRecordTree = z.infer<typeof taskRecordTreeResponseSchema>;
+export const taskRecordImportResponseSchema = importRecordsResultSchema.extend({
+  projectId: z.string(),
+  warnings: z.array(z.string()),
+});

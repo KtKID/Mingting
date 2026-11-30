@@ -1,88 +1,86 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { bootstrapSchema, type Bootstrap } from "../shared/protocol";
+import { projectDirectoryChoiceSchema } from "../shared/project-records";
 import {
-  projectDirectoryChoiceSchema,
-  projectRecordsSchema,
-  recordDocumentSchema,
-  recordPhaseLabels,
-  recordPhaseSchema,
-  syncProjectRecordsReceiptSchema,
-  type ProjectRecord,
-  type RecordedTask,
-  type RecordSource,
-} from "../shared/project-records";
+  outputs,
+  taskRecordTreeResponseSchema,
+  taskRecordTreeTaskSchema,
+  taskRecordImportResponseSchema,
+} from "../shared/task-records";
 import { PageNav } from "./page-nav";
 import { readApi } from "./browser-api";
 import "./project-records.css";
 
-const specAccents = [
-  "#577fbe",
-  "#b17441",
-  "#45907d",
-  "#9b69ae",
-  "#ad5d78",
-  "#8b8437",
-  "#397f9c",
-  "#8a6755",
-];
-function specAccent(index: number) {
-  return specAccents[index] ?? `hsl(${(index * 137.5) % 360}deg 42% 50%)`;
-}
-const displayTime = (value: string) =>
-  new Date(value).toLocaleString("zh-CN", { hour12: false });
-const stepLabels = {
-  pending: "待开始",
-  active: "进行中",
-  passed: "已验证",
-  failed: "验证失败",
-  unknown: "待核对",
-};
+type TreeTask = z.infer<typeof taskRecordTreeTaskSchema>;
+type Project = z.infer<typeof taskRecordTreeResponseSchema>["projects"][number];
+const time = (v: string) =>
+  new Date(v).toLocaleString("zh-CN", { hour12: false });
 
+function TaskRow({ task, open }: { task: TreeTask; open: () => void }) {
+  return (
+    <button className="records-task" onClick={open}>
+      <span className="records-task-title">
+        {task.title}{" "}
+        {task.imported && !task.quick && (
+          <small className="records-tag">导入</small>
+        )}
+      </span>
+      {task.summary && (
+        <span className="records-task-summary">{task.summary}</span>
+      )}
+      {task.quick ? (
+        task.refs.length > 0 && (
+          <span className="records-task-meta">{task.refs.join(" · ")}</span>
+        )
+      ) : (
+        <span className="records-task-meta">
+          {task.status} · {task.phase ? `${task.phase} 期 · ` : ""}
+          {task.feats.length ? `${task.feats.join("、")} · ` : ""}
+          {task.assignee ?? "未分配"} · {time(task.updatedAt)}
+        </span>
+      )}
+    </button>
+  );
+}
 function TaskDetail({
   project,
-  specTitle,
-  task,
+  id,
   close,
 }: {
-  project: ProjectRecord;
-  specTitle: string;
-  task: RecordedTask;
+  project: Project;
+  id: string;
   close: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [document, setDocument] =
-    useState<z.infer<typeof recordDocumentSchema>>();
+  const [detail, setDetail] =
+    useState<z.infer<typeof outputs.get_task_record>>();
   const [error, setError] = useState("");
-  const request = useRef(0);
+  const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     dialog.current?.showModal();
-    return () => {
-      request.current++;
-    };
-  }, []);
-  async function openDocument(source: RecordSource) {
-    const current = ++request.current;
-    setError("");
-    try {
-      const doc = await readApi(
-        `/api/project-records/${project.id}/document?path=${encodeURIComponent(source.path)}`,
-        recordDocumentSchema,
-      );
-      if (current === request.current) setDocument(doc);
-    } catch (e) {
-      if (current === request.current)
-        setError(e instanceof Error ? e.message : "读取失败");
-    }
-  }
+    const c = new AbortController();
+    readApi(
+      `/api/task-records/tasks/${encodeURIComponent(id)}`,
+      outputs.get_task_record,
+      { signal: c.signal },
+    )
+      .then(setDetail)
+      .catch((e) => {
+        if (!c.signal.aborted)
+          setError(e instanceof Error ? e.message : "读取失败");
+      });
+    return () => c.abort();
+  }, [id]);
+  const task = detail?.task;
+  const github =
+    task?.doc && project.githubRepo
+      ? `https://github.com/${project.githubRepo}/blob/${encodeURIComponent(task.branch || "HEAD")}/${task.doc.split("/").map(encodeURIComponent).join("/")}`
+      : undefined;
   return (
     <dialog
       ref={dialog}
       className="records-detail"
-      aria-label="开发任务详情"
+      aria-label="任务详情"
       onCancel={(e) => {
         e.preventDefault();
         close();
@@ -92,334 +90,232 @@ function TaskDetail({
       }}
     >
       <div className="records-detail-head">
-        <span className="eyebrow">TASK / 开发记录</span>
+        <span className="eyebrow">TASK / 任务详情</span>
         <button
-          onClick={close}
-          aria-label="关闭开发任务详情"
           className="records-close"
+          aria-label="关闭任务详情"
+          onClick={close}
         >
           ×
         </button>
       </div>
-      <h2>{task.title}</h2>
-      <div className="records-detail-meta">
-        <span className={`record-phase ${task.phase}`}>
-          {recordPhaseLabels[task.phase]}
-        </span>
-        <span>
-          {project.name} · {specTitle}
-        </span>
-        <span>同步于 {displayTime(project.observedAt)}</span>
-      </div>
-      {task.blocker && <p className="records-blocker">阻塞 · {task.blocker}</p>}
-      {error && (
+      {error ? (
         <p role="alert" className="records-error">
           {error}
         </p>
-      )}
-      {document ? (
-        <section className="records-document" aria-label="来源文档">
-          <button
-            className="records-text-button"
-            onClick={() => {
-              request.current++;
-              setDocument(undefined);
-            }}
-          >
-            ← 返回任务
-          </button>
-          <p className="records-path">{document.path}</p>
-          <pre>{document.content}</pre>
-        </section>
+      ) : !detail || !task ? (
+        <p>正在读取任务详情…</p>
       ) : (
         <>
+          <h2>{task.title}</h2>
+          <p className="records-detail-meta">
+            {task.id} · {task.status} · {task.type} ·{" "}
+            {task.assignee ?? "未分配"}
+          </p>
           <section className="records-detail-section">
-            <h3>状态依据</h3>
-            <p>{task.summary}</p>
-            {task.statusSource && (
-              <button
-                className="records-source"
-                onClick={() =>
-                  void openDocument(task.statusSource ?? task.sources[0])
-                }
-              >
-                {task.statusSource.path}:{task.statusSource.line} ↗
-              </button>
-            )}
+            <h3>摘要</h3>
+            <p>{task.summary || "暂无摘要"}</p>
           </section>
-          {task.steps.length > 0 && (
+          {task.doc && (
             <section className="records-detail-section">
-              <h3>
-                内部步骤 ·{" "}
-                {task.steps.filter((s) => s.status === "passed").length}/
-                {task.steps.length} 已验证
-              </h3>
-              <ol className="records-steps">
-                {task.steps.map((s) => (
-                  <li key={s.id}>
-                    <span className={`records-step-state ${s.status}`}>
-                      {stepLabels[s.status]}
-                    </span>
-                    <div>
-                      <b>{s.id}</b> {s.title}
-                    </div>
-                  </li>
-                ))}
-              </ol>
+              <h3>文档</h3>
+              {github ? (
+                <a href={github} target="_blank" rel="noreferrer">
+                  {task.doc}
+                </a>
+              ) : (
+                <span className="records-path">{task.doc}</span>
+              )}
+            </section>
+          )}
+          {task.refs.length > 0 && (
+            <section className="records-detail-section">
+              <h3>参考</h3>
+              {task.refs.map((ref) => (
+                <p key={ref}>{ref}</p>
+              ))}
             </section>
           )}
           <section className="records-detail-section">
-            <h3>文档与交付依据</h3>
-            <ul className="records-sources">
-              {task.sources.map((s) => (
-                <li key={s.path}>
-                  <button onClick={() => void openDocument(s)}>
-                    <strong>{s.label}</strong>
-                    <span>{s.path}</span>
-                  </button>
+            <h3>事件时间线</h3>
+            <ol className="records-timeline">
+              {detail.events.map((event) => (
+                <li key={event.seq}>
+                  <time>{time(event.at)}</time>
+                  <strong>
+                    {event.actor} · {event.kind}
+                  </strong>
+                  <span>
+                    {[event.from, event.to].filter(Boolean).join(" → ")}
+                  </span>
+                  {event.summary && <p>{event.summary}</p>}
                 </li>
               ))}
-            </ul>
+            </ol>
           </section>
         </>
       )}
     </dialog>
   );
 }
-
-function ConnectProjectForm({
+function ImportForm({
   csrf,
+  project,
   busy,
-  onConnect,
+  submit,
+  cancel,
 }: {
   csrf: string;
+  project?: Project;
   busy: boolean;
-  onConnect: (root: string, name?: string) => void;
+  submit: (root: string) => void;
+  cancel: () => void;
 }) {
-  const directoryId = useId();
   const [root, setRoot] = useState("");
-  const [suggestedName, setSuggestedName] = useState("");
-  const [nameOverride, setNameOverride] = useState<string>();
+  const directoryId = useId();
   const [choosing, setChoosing] = useState(false);
+  const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const active = useRef<AbortController | null>(null);
-  useEffect(() => () => active.current?.abort(), []);
-
-  async function chooseDirectory() {
-    if (active.current) return;
-    const controller = new AbortController();
-    active.current = controller;
+  async function choose() {
     setChoosing(true);
     setError("");
+    setMessage("");
     try {
       const result = await readApi(
         "/api/project-records/choose-directory",
         projectDirectoryChoiceSchema,
-        {
-          method: "POST",
-          headers: { "x-csrf-token": csrf },
-          signal: controller.signal,
-        },
+        { method: "POST", headers: { "x-csrf-token": csrf } },
       );
-      if (result.status === "selected" && !controller.signal.aborted) {
-        setRoot(result.projectRoot);
-        setSuggestedName(result.projectName);
-        setNameOverride((name) => (name?.trim() ? name : undefined));
-      }
-    } catch (error) {
-      if (!controller.signal.aborted) {
-        setError(
-          error instanceof Error ? error.message : "无法打开文件夹选择器",
-        );
-      }
+      if (result.status === "selected") setRoot(result.projectRoot);
+      else setMessage("已取消选择文件夹");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "无法打开文件夹选择器");
     } finally {
-      active.current = null;
-      if (!controller.signal.aborted) setChoosing(false);
+      setChoosing(false);
     }
   }
-
-  function connect(e: FormEvent<HTMLFormElement>) {
+  function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (busy || choosing) return;
-    setError("");
-    onConnect(root, (nameOverride ?? suggestedName).trim() || undefined);
+    submit(root);
   }
-
   return (
-    <form className="records-connect" onSubmit={connect} aria-label="接入项目">
-      <div className="records-connect-directory">
-        <label htmlFor={directoryId}>项目目录</label>
-        <div>
-          <input
-            id={directoryId}
-            name="projectRoot"
-            value={root}
-            onChange={(event) => {
-              setRoot(event.target.value);
-              setSuggestedName("");
-            }}
-            required
-            placeholder="/你的项目目录"
-          />
-          <button
-            type="button"
-            className="records-secondary"
-            disabled={busy || choosing}
-            onClick={() => void chooseDirectory()}
-          >
-            {choosing ? "选择中…" : "选择文件夹"}
-          </button>
-        </div>
-      </div>
-      <label>
-        项目名称（可选）
+    <form
+      className="records-connect"
+      aria-label={project ? `补扫 ${project.name}` : "添加项目"}
+      onSubmit={onSubmit}
+    >
+      <label htmlFor={directoryId}>项目目录</label>
+      <div className="records-directory">
         <input
-          name="projectName"
-          value={nameOverride ?? suggestedName}
-          onChange={(event) => setNameOverride(event.target.value)}
-          placeholder="默认使用目录名称"
+          id={directoryId}
+          required
+          value={root}
+          onChange={(e) => setRoot(e.target.value)}
+          placeholder="/你的项目目录"
         />
-      </label>
+        <button
+          type="button"
+          className="records-secondary"
+          disabled={busy || choosing}
+          onClick={() => void choose()}
+        >
+          {choosing ? "选择中…" : "选择文件夹"}
+        </button>
+      </div>
       <button className="records-primary" disabled={busy || choosing}>
-        {busy ? "同步中…" : "读取项目记录"}
+        {busy ? "扫描中…" : project ? "开始补扫" : "开始导入"}
       </button>
+      <button
+        type="button"
+        className="records-secondary"
+        onClick={cancel}
+        disabled={busy}
+      >
+        取消
+      </button>
+      {message && <p role="status">{message}</p>}
       {error && (
-        <div className="records-connect-error records-error" role="alert">
+        <p role="alert" className="records-error">
           {error}
-        </div>
+        </p>
       )}
-      <p>读取项目的 docs/spec，手动刷新文档中的任务进展。</p>
+      <p>选择项目所在的 Git 仓库，也可以直接填写目录。</p>
     </form>
   );
 }
-
 export function ProjectRecordsPage() {
   const [boot, setBoot] = useState<Bootstrap>();
-  const [projects, setProjects] = useState<ProjectRecord[]>([]);
-  const [selectedId, setSelectedId] = useState(
-    new URLSearchParams(location.search).get("project") ?? "",
-  );
+  const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [form, setForm] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
-  const [query, setQuery] = useState("");
-  const [attention, setAttention] = useState(false);
-  const [taskId, setTaskId] = useState<string>();
-  const readSequence = useRef(0);
+  const [busy, setBusy] = useState(false);
+  const [form, setForm] = useState<"add" | Project>();
+  const [selected, setSelected] = useState<{ project: Project; id: string }>();
+  const [focus, setFocus] = useState("");
   async function load(signal?: AbortSignal) {
-    const seq = ++readSequence.current;
-    const rows = await readApi("/api/project-records", projectRecordsSchema, {
-      signal,
-    });
-    if (seq === readSequence.current) {
-      setProjects(rows);
-      setLoading(false);
-      setError("");
-    }
+    const tree = await readApi(
+      "/api/task-records/tree",
+      taskRecordTreeResponseSchema,
+      {
+        signal,
+      },
+    );
+    setProjects(tree.projects);
   }
   useEffect(() => {
-    const controller = new AbortController();
-    readApi("/api/bootstrap", bootstrapSchema, { signal: controller.signal })
-      .then(async (b) => {
-        setBoot(b);
-        await load(controller.signal);
-      })
+    const c = new AbortController();
+    Promise.all([
+      readApi("/api/bootstrap", bootstrapSchema, { signal: c.signal }),
+      load(c.signal),
+    ])
+      .then(([b]) => setBoot(b))
       .catch((e) => {
-        if (!controller.signal.aborted) {
-          setLoading(false);
-          setError(e instanceof Error ? e.message : "连接失败");
-        }
+        if (!c.signal.aborted)
+          setError(e instanceof Error ? e.message : "读取失败");
+      })
+      .finally(() => {
+        if (!c.signal.aborted) setLoading(false);
       });
-    return () => {
-      controller.abort();
-      readSequence.current++;
-    };
+    return () => c.abort();
   }, []);
-  const project = projects.find((p) => p.id === selectedId) ?? projects[0];
-  const allTasks = project?.specs.flatMap((s) => s.tasks) ?? [];
-  const taskSpec = project?.specs.find((spec) =>
-    spec.tasks.some((t) => t.id === taskId),
-  );
-  const task = taskSpec?.tasks.find((t) => t.id === taskId);
-  const needsAttention = (t: RecordedTask) =>
-    Boolean(
-      t.blocker || t.phase === "unknown" || t.phase === "awaiting_review",
-    );
-  const search = query.trim().toLocaleLowerCase();
-  const visible = (project?.specs ?? [])
-    .map((spec, index) => ({
-      ...spec,
-      accent: specAccent(index),
-      visibleTasks: spec.tasks.filter(
-        (t) =>
-          (!attention || needsAttention(t)) &&
-          (!search ||
-            `${spec.title} ${t.title} ${t.blocker ?? ""}`
-              .toLocaleLowerCase()
-              .includes(search)),
-      ),
-    }))
-    .filter((s) => s.visibleTasks.length || (!attention && !search));
-  const visibleTasks = visible.flatMap((spec) => spec.visibleTasks);
-  const phases = recordPhaseSchema.options;
-  async function sync(root: string, name?: string) {
+  async function submit(root: string) {
     if (!boot || busy) return;
     setBusy(true);
     setError("");
     setNotice("");
-    const client = new Client({
-      name: "mingting-project-records",
-      version: "1",
-    });
     try {
-      await client.connect(
-        new StreamableHTTPClientTransport(new URL("/mcp", location.origin), {
-          requestInit: { headers: { "x-csrf-token": boot.csrf } },
-        }),
-      );
-      const reply = CallToolResultSchema.parse(
-        await client.callTool({
-          name: "sync_project_records",
-          arguments: {
-            projectRoot: root,
-            ...(name ? { projectName: name } : {}),
+      const receipt = await readApi(
+        "/api/task-records/import",
+        taskRecordImportResponseSchema,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-csrf-token": boot.csrf,
           },
-        }),
-      );
-      if (reply.isError)
-        throw new Error(
-          reply.content.find((c) => c.type === "text")?.text ?? "同步失败",
-        );
-      const receipt = syncProjectRecordsReceiptSchema.parse(
-        reply.structuredContent,
+          body: JSON.stringify({
+            projectRoot: root,
+            ...(form && form !== "add" ? { projectId: form.id } : {}),
+          }),
+        },
       );
       await load();
-      chooseProject(receipt.projectId);
-      setForm(false);
-      setNotice("项目记录已同步");
+      setFocus(receipt.projectId);
+      setForm(undefined);
+      setNotice(
+        `事项新增 ${receipt.items.created}，已有 ${receipt.items.existing}；任务新增 ${receipt.tasks.created}，已有 ${receipt.tasks.existing}${receipt.warnings.length ? `。${receipt.warnings.join("；")}` : ""}`,
+      );
     } catch (e) {
-      setError(e instanceof Error ? e.message : "同步失败");
+      setError(e instanceof Error ? e.message : "导入失败");
     } finally {
-      await client.close();
       setBusy(false);
     }
-  }
-  function chooseProject(id: string) {
-    setSelectedId(id);
-    setTaskId(undefined);
-    setQuery("");
-    setAttention(false);
-    const url = new URL(location.href);
-    url.searchParams.set("project", id);
-    history.replaceState(null, "", url);
   }
   return (
     <>
       <header className="topbar">
         <a className="brand" href="/">
-          {" "}
           <span className="brand-mark">明</span> 明庭{" "}
           <span className="version">WORKSPACE</span>
         </a>
@@ -431,236 +327,133 @@ export function ProjectRecordsPage() {
       <PageNav current="records" />
       <main className="records-workspace">
         <div className="records-heading">
-          <div>
-            <div className="eyebrow">PROJECTS / 项目记录</div>
-            <h1>看清每个项目的下一步。</h1>
-            <p className="subtitle">按 Spec 查看任务进展，随时回到原始依据。</p>
-          </div>
-          <div className="records-actions">
-            {project && (
-              <button
-                className="records-secondary"
-                disabled={busy}
-                onClick={() => void sync(project.root)}
-              >
-                刷新记录
-              </button>
-            )}
-            <button
-              className="records-primary"
-              disabled={!boot || busy}
-              onClick={() => setForm(!form)}
-            >
-              {form ? "收起接入" : "接入项目"}
-            </button>
-          </div>
+          <h1>任务记录</h1>
+          <button
+            className="records-primary"
+            disabled={!boot || busy}
+            onClick={() => setForm(form === "add" ? undefined : "add")}
+          >
+            添加项目
+          </button>
         </div>
         {form && boot && (
-          <ConnectProjectForm
+          <ImportForm
+            key={form === "add" ? "add" : form.id}
             csrf={boot.csrf}
+            project={form === "add" ? undefined : form}
             busy={busy}
-            onConnect={(root, name) => void sync(root, name)}
+            submit={(root) => void submit(root)}
+            cancel={() => setForm(undefined)}
           />
         )}
         {error && (
-          <p className="records-error" role="alert">
+          <p role="alert" className="records-error">
             {error}
           </p>
         )}
         {notice && (
-          <p className="records-notice" role="status">
+          <p role="status" className="records-notice">
             {notice}
           </p>
         )}
         {loading ? (
-          <div className="records-empty">正在读取项目记录…</div>
-        ) : !project ? (
+          <div className="records-empty">正在读取任务记录…</div>
+        ) : !projects.some(
+            (project) => project.id !== "P-misc" || project.tasks.length > 0,
+          ) ? (
           <div className="records-empty">
-            <div className="records-empty-mark">▦</div>
-            <h2>把开发进度放在一起。</h2>
-            <p>接入一个项目，查看它的 Spec、Task 和交付记录。</p>
-            <button className="records-primary" onClick={() => setForm(true)}>
-              接入第一个项目
-            </button>
+            <h2>暂无任务记录</h2>
+            <p>添加项目后查看任务进展。</p>
           </div>
         ) : (
-          <>
-            <div className="records-projects" role="tablist" aria-label="项目">
-              {projects.map((p) => (
-                <button
-                  role="tab"
-                  key={p.id}
-                  aria-selected={p.id === project.id}
-                  onClick={() => chooseProject(p.id)}
-                >
-                  <span>{p.name}</span>
-                  <small>{p.specs.length} Spec</small>
-                  {p.syncError && <span aria-label="同步待检查">!</span>}
-                </button>
-              ))}
-            </div>
-            <section className="records-summary" aria-label="项目摘要">
-              <div>
-                <strong>{project.name}</strong>
-                <span>
-                  {project.specs.length} 个 Spec · {allTasks.length} 个 Task
-                </span>
-              </div>
-              <div className="records-summary-progress">
-                <strong>
-                  {allTasks.filter((t) => t.phase === "completed").length}
-                  <span>/{allTasks.length}</span>
-                </strong>
-                <span>任务已完成</span>
-              </div>
-              <div className="records-observed">
-                <span>最近同步</span>
-                <time dateTime={project.observedAt}>
-                  {displayTime(project.observedAt)}
-                </time>
-              </div>
-            </section>
-            {project.syncError && (
-              <p className="records-error" role="alert">
-                同步待恢复 · {project.syncError}。当前保留上次成功读取的记录。
-              </p>
-            )}
-            <div className="records-toolbar">
-              <label className="records-search">
-                <span>⌕</span>
-                <input
-                  type="search"
-                  aria-label="搜索 Spec 或 Task"
-                  placeholder="搜索 Spec 或 Task"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                />
-              </label>
-              <button
-                className={`records-attention ${attention ? "selected" : ""}`}
-                aria-pressed={attention}
-                onClick={() => setAttention(!attention)}
+          <div className="records-tree">
+            {projects.map((project) => (
+              <details
+                key={project.id}
+                open={focus === project.id ? true : undefined}
+                className="records-project"
               >
-                待关注 <span>{allTasks.filter(needsAttention).length}</span>
-              </button>
-              <span className="records-toolbar-note">状态来自项目文档</span>
-            </div>
-            {!visible.length ? (
-              <div className="records-empty">
-                <h2>
-                  {project.specs.length
-                    ? "当前筛选下暂无记录"
-                    : "项目中暂无 Spec"}
-                </h2>
-                <p>
-                  {project.specs.length
-                    ? "调整关键词或关注筛选，查看其他任务。"
-                    : "在 docs/spec 下建立 Spec 后刷新记录。"}
-                </p>
-              </div>
-            ) : (
-              <div
-                className="records-board"
-                role="region"
-                aria-label="Spec 任务状态看板"
-                tabIndex={0}
-              >
-                <div className="records-grid records-board-header">
-                  <div>SPEC / 工作范围</div>
-                  {phases.map((phase) => (
-                    <div key={phase}>
-                      <i className={`records-dot ${phase}`} />
-                      {recordPhaseLabels[phase]}
-                      <span>
-                        {visibleTasks.filter((t) => t.phase === phase).length}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-                {visible.map((spec) => (
-                  <section
-                    className="records-grid records-lane"
-                    key={spec.id}
-                    aria-label={spec.title}
-                  >
-                    <div className="records-spec">
-                      <span className="records-spec-label">
-                        <span
-                          aria-hidden="true"
-                          style={{ backgroundColor: spec.accent }}
-                        />
-                        SPEC
-                      </span>
-                      <h2>{spec.title}</h2>
-                      <p>{spec.goal}</p>
-                      <span className="records-spec-count">
-                        {
-                          spec.tasks.filter((t) => t.phase === "completed")
-                            .length
-                        }
-                        /{spec.tasks.length} Task 已完成
-                      </span>
-                    </div>
-                    {phases.map((phase) => (
-                      <div
-                        className="records-column"
-                        key={phase}
-                        aria-label={`${recordPhaseLabels[phase]}任务`}
+                <summary>
+                  <span>{project.name}</span>
+                  <small>
+                    {project.items.length} 个事项 ·{" "}
+                    {project.tasks.length +
+                      project.items.reduce(
+                        (n, i) => n + i.tasks.length,
+                        0,
+                      )}{" "}
+                    个任务
+                  </small>
+                </summary>
+                <div className="records-project-body">
+                  {project.id !== "P-misc" && (
+                    <div className="records-project-actions">
+                      <button
+                        className="records-secondary"
+                        disabled={!boot || busy}
+                        aria-label={`补扫 ${project.name}`}
+                        onClick={() => setForm(project)}
                       >
-                        {spec.visibleTasks
-                          .filter((t) => t.phase === phase)
-                          .map((t) => (
-                            <button
-                              className="records-card"
-                              style={{ borderInlineStartColor: spec.accent }}
-                              key={t.id}
-                              onClick={() => setTaskId(t.id)}
-                              aria-label={`查看开发任务：${t.title}`}
-                            >
-                              <span className="records-card-type">
-                                TASK <span>↗</span>
-                              </span>
-                              <h3>{t.title}</h3>
-                              {t.blocker && (
-                                <span className="records-blocker">
-                                  阻塞 · {t.blocker}
-                                </span>
-                              )}
-                              {t.steps.length > 0 ? (
-                                <span className="records-card-progress">
-                                  {
-                                    t.steps.filter((s) => s.status === "passed")
-                                      .length
-                                  }
-                                  /{t.steps.length} 步骤已验证
-                                </span>
-                              ) : (
-                                <span className="records-card-progress">
-                                  {recordPhaseLabels[t.phase]}
-                                </span>
-                              )}
-                            </button>
+                        补扫
+                      </button>
+                    </div>
+                  )}
+                  {project.items.map((item) => (
+                    <details
+                      key={item.id}
+                      open={!item.archived}
+                      className="records-item"
+                    >
+                      <summary>
+                        <span>{item.title}</span>
+                        {item.archived && (
+                          <small className="records-tag">已归档</small>
+                        )}
+                      </summary>
+                      {item.features.length > 0 && (
+                        <div className="records-features">
+                          {item.features.map((feat) => (
+                            <span key={feat}>
+                              {feat} ·{" "}
+                              {item.coveredFeatures.includes(feat)
+                                ? "已覆盖"
+                                : "未覆盖"}
+                            </span>
                           ))}
+                        </div>
+                      )}
+                      <div className="records-tasks">
+                        {item.tasks.map((task) => (
+                          <TaskRow
+                            key={task.id}
+                            task={task}
+                            open={() => setSelected({ project, id: task.id })}
+                          />
+                        ))}
                       </div>
+                    </details>
+                  ))}
+                  <div className="records-tasks">
+                    {project.tasks.map((task) => (
+                      <TaskRow
+                        key={task.id}
+                        task={task}
+                        open={() => setSelected({ project, id: task.id })}
+                      />
                     ))}
-                  </section>
-                ))}
-              </div>
-            )}
-            <p className="records-footnote">
-              每个 Task 保留自己的状态与依据。文档更新后，点击刷新记录。
-              <span>左右滚动查看全部阶段。</span>
-            </p>
-          </>
+                  </div>
+                </div>
+              </details>
+            ))}
+          </div>
         )}
       </main>
-      {project && taskSpec && task && (
+      {selected && (
         <TaskDetail
-          key={task.id}
-          project={project}
-          specTitle={taskSpec.title}
-          task={task}
-          close={() => setTaskId(undefined)}
+          key={selected.id}
+          project={selected.project}
+          id={selected.id}
+          close={() => setSelected(undefined)}
         />
       )}
     </>

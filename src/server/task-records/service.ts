@@ -35,6 +35,58 @@ export class TaskRecordsService {
     private db: TaskRecordsStore,
     private limits: RecordsConfig,
   ) {}
+  projectIdentity(id: string) {
+    return this.db.project(id)?.key;
+  }
+  numericLimits() {
+    const { importerPath: _path, ...limits } = this.limits;
+    return limits;
+  }
+  tree() {
+    const projects = this.db
+      .projects()
+      .sort((a, b) => Number(a.id === "P-misc") - Number(b.id === "P-misc"));
+    const taskView = (t: RecordTask) => ({
+      id: t.id,
+      title: t.title,
+      summary: t.summary,
+      status: t.status,
+      phase: t.phase,
+      feats: t.feats,
+      assignee: t.assignee,
+      updatedAt: t.updatedAt,
+      imported: t.imported ?? false,
+      quick: t.quick,
+      refs: t.refs.filter(
+        (ref) => !isAbsolute(ref) && !/^[A-Za-z]:[\\/]/.test(ref),
+      ),
+    });
+    return {
+      projects: projects.map((p) => {
+        const tasks = this.db.tasks(p.id);
+        const github = /^github\.com\/([^/]+\/[^/]+)$/.exec(p.key);
+        return {
+          id: p.id,
+          name: p.name,
+          ...(github ? { githubRepo: github[1] } : {}),
+          items: this.db.items(p.id).map((item) => {
+            const children = tasks.filter((t) => t.itemId === item.id);
+            const features = item.features ?? [];
+            const used = new Set(children.flatMap((t) => t.feats));
+            return {
+              id: item.id,
+              title: item.title,
+              archived: item.archived ?? false,
+              features,
+              coveredFeatures: features.filter((f) => used.has(f)),
+              tasks: children.map(taskView),
+            };
+          }),
+          tasks: tasks.filter((t) => !t.itemId).map(taskView),
+        };
+      }),
+    };
+  }
   call(name: Name, raw: unknown): unknown {
     const parsed = inputs[name].safeParse(raw);
     if (!parsed.success)
@@ -92,6 +144,26 @@ export class TaskRecordsService {
       );
       validateMetrics(a.metrics);
     }
+    if (name === "import_records") {
+      for (const row of [...a.plan.items, ...a.plan.tasks]) {
+        for (const path of [row.doc, row.itemDoc].filter(Boolean))
+          if (
+            isAbsolute(path) ||
+            /^[A-Za-z]:/.test(path) ||
+            path.includes("\\") ||
+            path.split("/").some((v: string) => !v || v === "." || v === "..")
+          )
+            fail("invalid_input", "doc 需要规范的项目内相对路径");
+        check("title", row.title, this.limits.titleMaxChars);
+        check("summary", row.summary, this.limits.summaryMaxChars);
+        if (row.metrics) {
+          row.metrics = Object.fromEntries(
+            Object.entries(row.metrics).map(([k, v]) => [k, String(v)]),
+          );
+          validateMetrics(row.metrics);
+        }
+      }
+    }
     return this.db.transaction(() => {
       const project = (pid: string) =>
         this.db.project(pid) ?? fail("not_found", "项目不存在，请先登记项目");
@@ -134,7 +206,11 @@ export class TaskRecordsService {
         }
         const existing = this.db.projectByKey(key);
         if (existing)
-          return { project: existing, limits: this.limits, created: false };
+          return {
+            project: existing,
+            limits: this.numericLimits(),
+            created: false,
+          };
         const p = {
           id: id("P"),
           key,
@@ -142,7 +218,74 @@ export class TaskRecordsService {
           createdAt: now(),
         };
         this.db.putProject(p);
-        return { project: p, limits: this.limits, created: true };
+        return { project: p, limits: this.numericLimits(), created: true };
+      }
+      if (name === "import_records") {
+        project(a.project_id);
+        const result = {
+          items: { created: 0, existing: 0, rows: [] as any[] },
+          tasks: { created: 0, existing: 0, rows: [] as any[] },
+        };
+        for (const row of a.plan.items) {
+          let item = this.db.itemByDoc(a.project_id, row.doc);
+          const state = item ? "existing" : "created";
+          if (!item) {
+            const time = now();
+            item = {
+              id: id("I"),
+              projectId: a.project_id,
+              doc: row.doc,
+              title: row.title,
+              summary: row.summary,
+              features: row.features ?? [],
+              createdAt: time,
+              updatedAt: time,
+            };
+            this.db.putItem(item!);
+          }
+          result.items[state]++;
+          result.items.rows.push({ doc: row.doc, id: item!.id, result: state });
+        }
+        for (const row of a.plan.tasks) {
+          let t = this.db.taskByDoc(a.project_id, row.doc);
+          const state = t ? "existing" : "created";
+          const item = row.itemDoc
+            ? this.db.itemByDoc(a.project_id, row.itemDoc)
+            : undefined;
+          if (row.itemDoc && !item)
+            fail("not_found", "事项不存在或不属于该项目");
+          if (!t) {
+            const time = row.createdAt ?? now();
+            t = {
+              id: id("T"),
+              projectId: a.project_id,
+              itemId: item?.id ?? null,
+              title: row.title,
+              type: row.type,
+              phase: row.phase ?? null,
+              feats: row.feats ?? [],
+              fixes: null,
+              doc: row.doc,
+              branch: null,
+              quick: false,
+              imported: true,
+              refs: [],
+              summary: row.summary,
+              status: row.status,
+              assignee: null,
+              metrics: row.metrics ?? {},
+              acceptedBy: row.status === "已验收" ? "历史导入" : null,
+              acceptanceNote: null,
+              createdAt: time,
+              updatedAt: time,
+            };
+            this.db.putTask(t!);
+            event(t!, "import@mingting", "create", null);
+          }
+          result.tasks[state]++;
+          result.tasks.rows.push({ doc: row.doc, id: t!.id, result: state });
+        }
+        return result;
       }
       if (name === "record_item") {
         project(a.project_id);
@@ -155,6 +298,7 @@ export class TaskRecordsService {
           title: a.title,
           summary: a.summary,
           doc: a.doc,
+          features: a.features ?? [],
           createdAt: time,
           updatedAt: time,
         };
@@ -168,6 +312,8 @@ export class TaskRecordsService {
           title: a.title ?? old.title,
           summary: a.summary ?? old.summary,
           doc: a.doc ?? old.doc,
+          features: a.features ?? old.features,
+          archived: a.archived ?? old.archived,
         };
         if (same(item, old)) return { item: old, changed: false };
         const collision = this.db.itemByDoc(old.projectId, item.doc);
@@ -215,6 +361,11 @@ export class TaskRecordsService {
           updatedAt: time,
         };
         this.db.putTask(t);
+        if (a.item_id) {
+          const item = this.db.item(a.item_id);
+          if (item?.archived)
+            this.db.putItem({ ...item, archived: false, updatedAt: now() });
+        }
         event(t, a.actor, "create", null);
         return { task: t, changed: true };
       }

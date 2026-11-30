@@ -60,6 +60,8 @@ export function createPlatform(config: Config) {
       records,
       config.chooseProjectDirectory,
       discussions,
+      taskRecords,
+      recordLimits,
     ),
   );
   app.use(subscriberRouter(service));

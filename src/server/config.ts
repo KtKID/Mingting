@@ -14,6 +14,10 @@ const frameAncestorSchema = z.url().refine((value) => {
 
 export const recordsConfigSchema = z
   .object({
+    importerPath: z
+      .string()
+      .min(1)
+      .default(".agents/skills/x-mingting-tools/scripts/record-import/scan.ts"),
     titleMaxChars: z.int().positive().default(50),
     summaryMaxChars: z.int().positive().default(500),
     acceptanceNoteMaxChars: z.int().positive().default(100),

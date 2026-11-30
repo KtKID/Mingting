@@ -45,6 +45,18 @@ export class TaskRecordsStore {
       .prepare("INSERT INTO record_projects VALUES (?,?,?)")
       .run(p.id, p.key, JSON.stringify(p));
   }
+  projects() {
+    return this.db
+      .prepare("SELECT data FROM record_projects ORDER BY id")
+      .all()
+      .map((r) => projectSchema.parse(JSON.parse(String(r.data))));
+  }
+  items(project: string) {
+    return this.db
+      .prepare("SELECT data FROM record_items WHERE project_id=? ORDER BY id")
+      .all(project)
+      .map((r) => itemSchema.parse(JSON.parse(String(r.data))));
+  }
   item(id: string) {
     return this.parse(
       this.db.prepare("SELECT data FROM record_items WHERE id=?").get(id),

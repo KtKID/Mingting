@@ -10,6 +10,7 @@ web:
   frameAncestor: http://127.0.0.1:60000
 
 records:
+  importerPath: .agents/skills/x-mingting-tools/scripts/record-import/scan.ts
   titleMaxChars: 50
   summaryMaxChars: 500
   acceptanceNoteMaxChars: 100

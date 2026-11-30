@@ -12,7 +12,7 @@ export function PageNav({
         href="/records"
         aria-current={current === "records" ? "page" : undefined}
       >
-        项目记录
+        任务记录
       </a>
       <a
         href="/discussions"

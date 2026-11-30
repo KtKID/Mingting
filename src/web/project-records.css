@@ -646,3 +646,137 @@
     margin: 4px 0 0;
   }
 }
+
+/* 任务记录树：节点保持自然换行，窄屏也能操作。 */
+.records-tree {
+  display: grid;
+  gap: 12px;
+}
+.records-project {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.records-project > summary,
+.records-item > summary {
+  cursor: pointer;
+  padding: 16px 18px;
+  font-weight: 700;
+}
+.records-project > summary small {
+  float: right;
+  color: var(--muted);
+  font-weight: 400;
+}
+.records-project-body {
+  padding: 0 18px 18px;
+}
+.records-project-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 8px;
+}
+.records-item {
+  border-top: 1px solid var(--border);
+}
+.records-item > summary {
+  padding-inline: 8px;
+}
+.records-features {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 8px 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.records-features span,
+.records-tag {
+  background: var(--soft-yellow);
+  padding: 3px 7px;
+  border-radius: 5px;
+}
+.records-tag {
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 500;
+  margin-left: 5px;
+}
+.records-tasks {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 10px 18px;
+}
+.records-task {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 14px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.records-task:hover {
+  background: var(--hover);
+}
+.records-task-title {
+  font-weight: 700;
+}
+.records-task-summary,
+.records-task-meta {
+  color: var(--muted);
+  font-size: 12px;
+}
+.records-directory {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+.records-directory input {
+  min-width: 0;
+  flex: 1;
+}
+.records-timeline {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 16px;
+}
+.records-timeline li {
+  display: grid;
+  gap: 4px;
+  border-left: 2px solid var(--border);
+  padding-left: 14px;
+  overflow-wrap: anywhere;
+}
+.records-timeline time {
+  color: var(--muted);
+  font-size: 12px;
+}
+.records-detail a {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 700px) {
+  .records-project > summary small {
+    float: none;
+    display: block;
+    margin: 5px 0 0 18px;
+  }
+  .records-project-body {
+    padding-inline: 10px;
+  }
+  .records-tasks {
+    margin-left: 8px;
+  }
+  .records-directory {
+    flex-wrap: wrap;
+  }
+  .records-directory input {
+    flex-basis: 100%;
+  }
+}

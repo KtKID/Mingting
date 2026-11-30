@@ -1,4 +1,7 @@
 import { Router } from "express";
+import { taskRecordsBrowserRouter } from "../../task-records/browser.js";
+import type { TaskRecordsService } from "../../task-records/service.js";
+import type { RecordsConfig } from "../../config.js";
 import { z } from "zod";
 import { decisionSchema, LIMITS } from "../../../shared/protocol.js";
 import { dispatchTaskSchema } from "../../../shared/host-wakeup.js";
@@ -20,6 +23,8 @@ export function browserApiRouter(
   records?: ProjectRecords,
   chooseProjectDirectory?: ProjectDirectoryDialog,
   discussions?: DiscussionService,
+  taskRecords?: TaskRecordsService,
+  recordConfig?: RecordsConfig,
 ) {
   const router = Router();
   const { store } = service;
@@ -35,6 +40,8 @@ export function browserApiRouter(
     next();
   });
   router.use("/api", session.requireSession);
+  if (taskRecords && recordConfig)
+    router.use(taskRecordsBrowserRouter(taskRecords, recordConfig));
   if (discussions) router.use(discussionBrowserRouter(discussions));
   if (records)
     router.use(projectRecordsRouter(records, chooseProjectDirectory));
