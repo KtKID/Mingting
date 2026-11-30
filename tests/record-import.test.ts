@@ -205,9 +205,9 @@ test("正式 CLI 经普通 MCP 导入并重复补扫，凭据不出现在回执"
   const { spawn } = await import("node:child_process");
   const { execFileSync } = await import("node:child_process");
   const { createPlatform } = await import("../src/server/transport/http.js");
-  const root = makeProject({
-    "a/dev-checklist.md": "# 任务\n> 状态：已完成\n> 本轮范围：feat01\n",
-  });
+  const { loadConfig } = await import("../src/server/config.js");
+  const { DatabaseSync } = await import("node:sqlite");
+  const root = makeProject({ "a/dev-checklist.md": "# 任务\n> 状态：已完成\n> 本轮范围：feat01\n" });
   execFileSync("git", ["init", "-q", root]);
   execFileSync("git", [
     "-C",
@@ -218,17 +218,28 @@ test("正式 CLI 经普通 MCP 导入并重复补扫，凭据不出现在回执"
     "https://user:secret@example.com/group/repo.git",
   ]);
   const storage = makeTempDir("mcp");
-  const platform = createPlatform({
-    dbPath: join(storage, "db"),
-    workspace: storage,
-    mode: "fake",
-  });
+  const configPath = join(storage, "config.yaml");
+  writeFileSync(configPath, "tasks:\n  wakeupResultTextLimit: 100\nrecords:\n  titleMaxChars: 8\n  summaryMaxChars: 12\n");
+  const limits = loadConfig(configPath).records;
+  // 实际配置上限 N 与 N+1 均经正式 CLI 扫描并写入。
+  for (const delta of [0, 1]) {
+    const dir = join(root, `docs/spec/demo/tasks/boundary-${delta}`);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "dev-checklist.md"), `# ${"题".repeat(limits.titleMaxChars + delta)}\n> 状态：进行中\n> 本轮范围：${"摘".repeat(limits.summaryMaxChars + delta)}\n`);
+  }
+  const dbPath = join(storage, "db");
+  const platform = createPlatform({ dbPath, workspace: storage, mode: "fake", configPath });
+  const db = new DatabaseSync(dbPath);
+  const executionTables = ["tasks", "runs", "approvals", "events", "deliveries", "leases", "run_audit", "task_turns", "task_communications", "task_wakeup_targets", "task_wakeup_events"];
+  const executionSnapshot = () => Object.fromEntries(executionTables.map(name => [name, db.prepare(`SELECT * FROM ${name}`).all()]));
+  const before = executionSnapshot();
   const server = createServer(platform.app);
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   t.after(async () => {
     await platform.service.close();
     server.closeAllConnections();
     await new Promise((r) => server.close(r));
+    db.close();
     platform.store.close();
   });
   const url = `http://127.0.0.1:${server.address().port}/mcp`;
@@ -244,14 +255,23 @@ test("正式 CLI 经普通 MCP 导入并重复补扫，凭据不出现在回执"
       child.stdout.on("data", (x) => (out += x));
       child.stderr.on("data", (x) => (err += x));
       child.on("close", (code) =>
-        code === 0 ? resolve(out) : reject(new Error(err)),
+        code === 0 ? resolve({out, err}) : reject(new Error(err)),
       );
     });
   const first = await run();
   const again = await run();
-  assert.equal(JSON.parse(first).tasks.created, 1);
-  assert.equal(JSON.parse(again).tasks.existing, 1);
-  assert.ok(!`${first}${again}`.includes("secret"));
+  assert.equal(JSON.parse(first.out).tasks.created, 3);
+  assert.equal(JSON.parse(again.out).tasks.existing, 3);
+  assert.ok(!`${first.out}${first.err}${again.out}${again.err}`.includes("secret"));
+  const rows = db.prepare("SELECT doc, data FROM record_tasks").all();
+  for (const delta of [0, 1]) {
+    const task = JSON.parse(rows.find(row => row.doc.includes(`boundary-${delta}`)).data);
+    assert.equal(task.title, "题".repeat(limits.titleMaxChars));
+    assert.equal(task.summary, delta ? "摘".repeat(limits.summaryMaxChars - 1) + "…" : "摘".repeat(limits.summaryMaxChars));
+  }
+  assert.deepEqual(executionSnapshot(), before);
+  const stored = ["record_projects", "record_items", "record_tasks", "record_events"].flatMap(name => db.prepare(`SELECT * FROM ${name}`).all());
+  assert.ok(!JSON.stringify(stored).includes("secret"));
 });
 
 test("覆盖率证据、说明目录与跨模块功能编号按源文档处理", () => {
@@ -294,4 +314,65 @@ test("识别已验收状态，不误判为搁置", () => {
   assert.ok(
     plan.warnings.every((warning) => !warning.includes("状态行认不出")),
   );
+});
+
+test("正式 CLI 接收 SSE 工具响应并处理远端失败", async (t) => {
+  const { createServer } = await import("node:http");
+  const { spawn, execFileSync } = await import("node:child_process");
+  const root = makeProject({ "a.md": "# 测试\n> 状态：待开始\n" });
+  execFileSync("git", ["init", "-q", root]);
+  const calls = [];
+  let fail = false;
+  // 本地 MCP 样本返回真实 Streamable HTTP 的 SSE 消息格式。
+  const server = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const request = JSON.parse(body);
+    calls.push(request.params.name);
+    res.setHeader("content-type", "text/event-stream");
+    const result = fail
+      ? { isError: true, content: [{type: "text", text: "private remote failure"}] }
+      : request.params.name === "resolve_project"
+        ? { structuredContent: { project: { id: "P-test" }, limits: { titleMaxChars: 50, summaryMaxChars: 500 } } }
+        : { structuredContent: { items: { created: 1, existing: 0 }, tasks: { created: 1, existing: 0 } } };
+    res.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: request.id, result })}\n\n`);
+  });
+  await new Promise(r => server.listen(0, "127.0.0.1", r));
+  t.after(async () => { server.closeAllConnections(); await new Promise(r => server.close(r)); });
+  const url = `http://127.0.0.1:${server.address().port}/mcp`;
+  const cli = join(process.cwd(), ".agents/skills/x-mingting-tools/scripts/record-import/import.ts");
+  const run = () => new Promise(resolve => {
+    const child = spawn(process.execPath, [cli, root, "--url", url]);
+    let stdout = "", stderr = "";
+    child.stdout.on("data", chunk => stdout += chunk);
+    child.stderr.on("data", chunk => stderr += chunk);
+    child.on("close", code => resolve({code, stdout, stderr}));
+  });
+  const success = await run();
+  assert.equal(success.code, 0);
+  assert.equal(JSON.parse(success.stdout).tasks.created, 1);
+  assert.deepEqual(calls, ["resolve_project", "import_records"]);
+  fail = true;
+  const failure = await run();
+  assert.equal(failure.code, 1);
+  assert.match(failure.stderr, /导入失败/);
+  assert.doesNotMatch(failure.stderr, /private remote failure/);
+  assert.equal(failure.stdout, "");
+  assert.deepEqual(calls, ["resolve_project", "import_records", "resolve_project"]);
+});
+
+test("功能正文链接越界、断链和符号链接均不读取", () => {
+  // 构造可读的越界文档，确认其编号不会混入扫描结果。
+  const root = makeTempDir("link-boundary");
+  const outside = makeTempDir("outside");
+  const moduleDir = join(root, "docs/spec/demo");
+  mkdirSync(moduleDir, { recursive: true });
+  mkdirSync(join(root, "private"), { recursive: true });
+  writeFileSync(join(root, "private/hidden.md"), "## X99 越界\n");
+  writeFileSync(join(outside, "hidden.md"), "## X98 越界\n");
+  symlinkSync(join(outside, "hidden.md"), join(moduleDir, "linked.md"));
+  writeFileSync(join(moduleDir, "spec.md"), "# 项目\n\n摘要\n\n## 功能正文\n\n[越界](../../../private/hidden.md)\n[断链](missing.md)\n[符号链接](linked.md)\n");
+  const result = scanProject(root, {});
+  assert.deepEqual(result.items[0].features, []);
+  assert.ok(result.warnings.some(w => w.includes("linked.md") && w.includes("符号链接")));
 });

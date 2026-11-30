@@ -426,6 +426,16 @@
   font-size: 12px;
   margin: 12px 0;
 }
+.records-import-warnings {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+  margin: 8px 0 14px;
+  overflow-wrap: anywhere;
+}
+.records-import-warnings summary {
+  cursor: pointer;
+}
 .records-footnote {
   color: var(--muted);
   font-size: 11px;

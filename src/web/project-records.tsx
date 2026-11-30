@@ -249,6 +249,7 @@ export function ProjectRecordsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [warnings, setWarnings] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState<"add" | Project>();
   const [selected, setSelected] = useState<{ project: Project; id: string }>();
@@ -284,6 +285,7 @@ export function ProjectRecordsPage() {
     setBusy(true);
     setError("");
     setNotice("");
+    setWarnings([]);
     try {
       const receipt = await readApi(
         "/api/task-records/import",
@@ -304,8 +306,9 @@ export function ProjectRecordsPage() {
       setFocus(receipt.projectId);
       setForm(undefined);
       setNotice(
-        `事项新增 ${receipt.items.created}，已有 ${receipt.items.existing}；任务新增 ${receipt.tasks.created}，已有 ${receipt.tasks.existing}${receipt.warnings.length ? `。${receipt.warnings.join("；")}` : ""}`,
+        `事项新增 ${receipt.items.created}，已有 ${receipt.items.existing}；任务新增 ${receipt.tasks.created}，已有 ${receipt.tasks.existing}`,
       );
+      setWarnings(receipt.warnings);
     } catch (e) {
       setError(e instanceof Error ? e.message : "导入失败");
     } finally {
@@ -355,6 +358,16 @@ export function ProjectRecordsPage() {
           <p role="status" className="records-notice">
             {notice}
           </p>
+        )}
+        {warnings.length > 0 && (
+          <details className="records-import-warnings">
+            <summary>查看 {warnings.length} 条导入提示</summary>
+            <ul>
+              {warnings.map((warning, index) => (
+                <li key={index}>{warning}</li>
+              ))}
+            </ul>
+          </details>
         )}
         {loading ? (
           <div className="records-empty">正在读取任务记录…</div>

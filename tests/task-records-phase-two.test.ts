@@ -8,6 +8,7 @@ import { createServer } from "node:http";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import {
+  outputs,
   taskRecordTreeResponseSchema,
   taskRecordImportResponseSchema,
 } from "../src/shared/task-records.js";
@@ -106,6 +107,45 @@ test("批量导入只补缺并在非法行时整体回滚", async (t) => {
     actor: "codex@mac",
   });
   assert.equal(live.isError, undefined);
+  // 活跃任务复扫必须保留全部持久字段与事件，即使源文档描述已经变化。
+  const liveId = live.structuredContent.task.id;
+  await call("update_task_record", {
+    task_id: liveId,
+    actor: "codex@mac",
+    to: "已接单",
+    summary: "正在处理",
+  });
+  await call("update_task_record", {
+    task_id: liveId,
+    actor: "codex@mac",
+    to: "进行中",
+    metrics: { 进度: 7 },
+  });
+  const beforeRescan = await call("get_task_record", { task_id: liveId });
+  const rescan = await call("import_records", {
+    project_id: project.id,
+    plan: {
+      items: [],
+      tasks: [
+        {
+          doc: "docs/spec/live.md",
+          title: "文档中的新标题",
+          type: "修复",
+          summary: "文档中的新摘要",
+          status: "已验收",
+          feats: ["feat99"],
+          metrics: { 进度: 99 },
+        },
+      ],
+    },
+  });
+  assert.equal(rescan.structuredContent.tasks.existing, 1);
+  assert.equal(rescan.structuredContent.tasks.rows[0].id, liveId);
+  const afterRescan = await call("get_task_record", { task_id: liveId });
+  assert.deepEqual(
+    afterRescan.structuredContent,
+    beforeRescan.structuredContent,
+  );
   const reopened = await call("update_item", {
     item_id: preItem.structuredContent.item.id,
     archived: false,
@@ -157,6 +197,28 @@ test("批量导入只补缺并在非法行时整体回滚", async (t) => {
     },
   });
   assert.equal(bad.isError, true);
+  // 一期旧记录没有 features，树读取应给出空列表。
+  platform.store.taskRecords.putItem({
+    id: "I-legacy",
+    projectId: project.id,
+    doc: "docs/legacy.md",
+    title: "旧事项",
+    summary: "",
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:00:00Z",
+  });
+  const quick = await call("quick_record", {
+    project_id: project.id,
+    title: "含路径的快记",
+    summary: "摘要",
+    request_id: "path-filter",
+    actor: "codex@mac",
+    refs: [
+      join(root, "private"),
+      "C:\\private\\note",
+      "https://github.com/example/test",
+    ],
+  });
   const boot = await fetch(`http://127.0.0.1:${address.port}/api/bootstrap`);
   const cookie = boot.headers.get("set-cookie")!.split(";")[0];
   const { csrf } = (await boot.json()) as { csrf: string };
@@ -172,7 +234,28 @@ test("批量导入只补缺并在非法行时整体回滚", async (t) => {
       ?.coveredFeatures[0],
     "feat01",
   );
+  assert.deepEqual(
+    tree.projects
+      .find((p) => p.id === project.id)
+      ?.items.find((item) => item.id === "I-legacy")?.features,
+    [],
+  );
   assert.ok(!JSON.stringify(tree).includes(root));
+  const detailResponse = await fetch(
+    base + "/api/task-records/tasks/" + quick.structuredContent.task.id,
+    { headers: { cookie } },
+  );
+  assert.equal(detailResponse.status, 200);
+  const webDetail = outputs.get_task_record.parse(await detailResponse.json());
+  assert.deepEqual(webDetail.task.refs, ["https://github.com/example/test"]);
+  assert.deepEqual(webDetail.events[0].refs, [
+    "https://github.com/example/test",
+  ]);
+  const unknown = await fetch(base + "/api/task-records/tasks/T-unknown", {
+    headers: { cookie },
+  });
+  assert.equal(unknown.status, 404);
+  assert.deepEqual(await unknown.json(), { error: "任务不存在，请检查编号" });
   const noSession = await fetch(base + "/api/task-records/tree");
   assert.equal(noSession.status, 403);
   const repo = join(root, "project");
@@ -199,6 +282,13 @@ test("批量导入只补缺并在非法行时整体回滚", async (t) => {
   });
   assert.equal(mismatch.status, 400);
   assert.ok(!(await mismatch.text()).includes(root));
+  const afterMismatch = taskRecordTreeResponseSchema.parse(
+    await (
+      await fetch(base + "/api/task-records/tree", { headers: { cookie } })
+    ).json(),
+  );
+  assert.deepEqual(afterMismatch, tree);
+
   const imported = await fetch(base + "/api/task-records/import", {
     method: "POST",
     headers: {

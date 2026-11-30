@@ -1,8 +1,170 @@
 import { test, expect } from "@playwright/test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { outputs } from "../src/shared/task-records.js";
+
+// 从普通 MCP 登记数据，验证网页读取的项目归属和事件来自正式记录库。
+test("普通 MCP 记录在真实任务树中展示", async ({ page, baseURL }, testInfo) => {
+  if (!baseURL) throw new Error("回归测试缺少服务地址");
+  const suffix = testInfo.project.name;
+  const projectName = `接入项目 ${suffix}`;
+  const otherName = `另一个项目 ${suffix}`;
+  const quickTitle = `快捷记录 ${suffix}`;
+  const client = new Client({ name: "codex-records-smoke", version: "1" });
+  try {
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL("/mcp", baseURL)),
+    );
+    async function call(
+      name: keyof typeof outputs,
+      args: Record<string, unknown>,
+    ) {
+      const result = await client.callTool({ name, arguments: args });
+      expect(
+        result.isError,
+        `${name}: ${JSON.stringify(result.content)}`,
+      ).not.toBe(true);
+      return result.structuredContent;
+    }
+    const addProject = async (name: string, slug: string) =>
+      outputs.resolve_project.parse(
+        await call("resolve_project", {
+          name,
+          git_remote: `https://github.com/ktkid/${slug}-${suffix}.git`,
+        }),
+      ).project;
+    const project = await addProject(projectName, "records-smoke");
+    const other = await addProject(otherName, "records-other");
+    const item = outputs.record_item.parse(
+      await call("record_item", {
+        project_id: project.id,
+        title: "正式事项",
+        summary: "事项摘要",
+        doc: "docs/spec/project.md",
+        features: ["feat01", "feat02"],
+      }),
+    ).item;
+    const archived = outputs.record_item.parse(
+      await call("record_item", {
+        project_id: project.id,
+        title: "已归档事项",
+        summary: "",
+        doc: "docs/spec/archive.md",
+      }),
+    ).item;
+    await call("update_item", { item_id: archived.id, archived: true });
+    const recordInput = {
+      title: "正式任务",
+      actor: "codex@mac",
+      type: "开发",
+      summary: "原摘要",
+    };
+    const task = outputs.record_task.parse(
+      await call("record_task", {
+        ...recordInput,
+        project_id: project.id,
+        item_id: item.id,
+        doc: "docs/spec/tasks/live.md",
+        phase: 2,
+        feats: ["feat01"],
+        assignee: "codex@mac",
+        branch: "main",
+      }),
+    ).task;
+    await call("update_task_record", {
+      task_id: task.id,
+      actor: "codex@mac",
+      summary: "真实进度摘要",
+    });
+    await call("record_task", {
+      ...recordInput,
+      title: "直接归到其他项目",
+      project_id: other.id,
+      doc: "docs/spec/direct.md",
+    });
+    await call("import_records", {
+      project_id: project.id,
+      plan: {
+        items: [],
+        tasks: [
+          {
+            title: "历史登记任务",
+            type: "开发",
+            status: "已验收",
+            summary: "历史摘要",
+            doc: "docs/spec/tasks/history.md",
+            itemDoc: "docs/spec/project.md",
+          },
+        ],
+      },
+    });
+    await call("quick_record", {
+      title: quickTitle,
+      summary: "快记摘要",
+      actor: "codex@mac",
+      refs: ["临时调研材料"],
+      request_id: `records-smoke-${suffix}`,
+    });
+
+    await page.goto("/");
+    const nav = page.getByRole("navigation", { name: "工作空间页面" });
+    await expect(
+      nav.getByRole("link", { name: "任务记录", exact: true }),
+    ).toHaveCount(1);
+    await nav.getByRole("link", { name: "任务记录", exact: true }).click();
+    await expect(page).toHaveURL(/\/records$/);
+    const projects = page.locator(".records-tree > details");
+    await expect(projects.last().locator("summary").first()).toContainText(
+      "杂项",
+    );
+    const primary = projects.filter({
+      has: page.getByText(projectName, { exact: true }),
+    });
+    await primary.getByText(projectName, { exact: true }).click();
+    await expect(primary.getByText("feat01 · 已覆盖")).toBeVisible();
+    await expect(primary.getByText("feat02 · 未覆盖")).toBeVisible();
+    await expect(
+      primary.locator("details").filter({ hasText: "已归档事项" }),
+    ).not.toHaveAttribute("open", "");
+    await expect(
+      primary.getByRole("button", { name: /历史登记任务/ }),
+    ).toContainText("导入");
+    await expect(primary.getByText("直接归到其他项目")).toHaveCount(0);
+    const otherProject = projects.filter({
+      has: page.getByText(otherName, { exact: true }),
+    });
+    await otherProject.getByText(otherName, { exact: true }).click();
+    await expect(
+      otherProject.getByRole("button", { name: /直接归到其他项目/ }),
+    ).toBeVisible();
+    await projects.last().getByText("杂项", { exact: true }).click();
+    await expect(
+      projects.last().getByRole("button", { name: new RegExp(quickTitle) }),
+    ).toContainText("临时调研材料");
+
+    const taskRow = primary.getByRole("button", { name: /正式任务/ });
+    await expect(taskRow).toContainText("进行中 · 2 期 · feat01 · codex@mac");
+    await taskRow.click();
+    const detail = page.getByRole("dialog", { name: "任务详情" });
+    await expect(detail).toContainText(task.id);
+    await expect(
+      detail.getByRole("link", { name: "docs/spec/tasks/live.md" }),
+    ).toHaveAttribute(
+      "href",
+      `https://github.com/ktkid/records-smoke-${suffix}/blob/main/docs/spec/tasks/live.md`,
+    );
+    await expect(detail.locator(".records-timeline li")).toHaveCount(2);
+    await expect(detail.locator(".records-timeline li").last()).toContainText(
+      "真实进度摘要",
+    );
+  } finally {
+    await client.close();
+  }
+});
 
 // 验证导航、任务树和详情使用新的只读接口，归档默认收起。
 test("任务记录树和详情", async ({ page }) => {
@@ -133,7 +295,7 @@ test("添加项目与补扫反馈", async ({ page }) => {
         projectId: "P-1",
         items: { created: 1, existing: 2, rows: [] },
         tasks: { created: 3, existing: 4, rows: [] },
-        warnings: [],
+        warnings: ["一条历史回填提示"],
       },
     });
   });
@@ -145,6 +307,9 @@ test("添加项目与补扫反馈", async ({ page }) => {
   await form.getByLabel("项目目录").fill("/repo");
   await form.getByRole("button", { name: "开始导入" }).click();
   await expect(page.getByRole("status")).toContainText("事项新增 1");
+  await expect(page.getByText("一条历史回填提示")).toBeHidden();
+  await page.getByText("查看 1 条导入提示").click();
+  await expect(page.getByText("一条历史回填提示")).toBeVisible();
   expect(reads).toBe(2);
   await page.getByRole("button", { name: "补扫 项目甲" }).click();
   const rescan = page.getByRole("form", { name: "补扫 项目甲" });
@@ -224,7 +389,10 @@ test("真实目录导入和补扫", async ({ page }) => {
     const detail = page.getByRole("dialog", { name: "任务详情" });
     await expect(
       detail.getByRole("link", { name: "docs/spec/demo/tasks/a.md" }),
-    ).toHaveAttribute("href", new RegExp(projectName));
+    ).toHaveAttribute(
+      "href",
+      `https://github.com/ktkid/${projectName.toLowerCase()}/blob/HEAD/docs/spec/demo/tasks/a.md`,
+    );
     await expect(detail).toContainText("时间线");
     await detail.getByRole("button", { name: "关闭任务详情" }).click();
 
