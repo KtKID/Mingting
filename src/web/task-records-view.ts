@@ -434,3 +434,150 @@ export function buildGithubDocUrl(
   const encodedPath = doc.split("/").map(encodeURIComponent).join("/");
   return `https://github.com/${githubRepo}/blob/${encodeURIComponent(branch || "HEAD")}/${encodedPath}`;
 }
+
+export interface GlobalTaskEntry {
+  project: TreeProject;
+  item?: TreeItem;
+  task: TreeTask;
+  locationLabel: string;
+  searchText: string;
+}
+
+export interface GlobalSearchIndex {
+  idMap: Map<string, GlobalTaskEntry>;
+  tokenIndex: Map<string, Set<GlobalTaskEntry>>;
+}
+
+export interface GlobalSearchResult {
+  exactMatch?: GlobalTaskEntry;
+  matches: GlobalTaskEntry[];
+}
+
+function addToken(
+  tokenIndex: Map<string, Set<GlobalTaskEntry>>,
+  token: string,
+  entry: GlobalTaskEntry,
+) {
+  let bucket = tokenIndex.get(token);
+  if (!bucket) {
+    bucket = new Set();
+    tokenIndex.set(token, bucket);
+  }
+  bucket.add(entry);
+}
+
+// 将文本切分为完整词、连续 2-gram 与单字，供倒排索引 O(1) 桶查找。
+function indexText(
+  tokenIndex: Map<string, Set<GlobalTaskEntry>>,
+  text: string,
+  entry: GlobalTaskEntry,
+) {
+  const segments = text.toLocaleLowerCase().split(/[\s/_,.:;!?()[\]{}<>"'`]+/);
+  for (const seg of segments) {
+    if (!seg) continue;
+    addToken(tokenIndex, seg, entry);
+    for (let i = 0; i < seg.length; i++) {
+      addToken(tokenIndex, seg[i], entry);
+      if (i + 2 <= seg.length) addToken(tokenIndex, seg.slice(i, i + 2), entry);
+    }
+  }
+}
+
+// 在数据加载时构建一次 O(1) ID 哈希表与倒排词条索引，避免每次按键线性扫全库。
+export function buildGlobalSearchIndex(
+  projects: TreeProject[],
+): GlobalSearchIndex {
+  const idMap = new Map<string, GlobalTaskEntry>();
+  const tokenIndex = new Map<string, Set<GlobalTaskEntry>>();
+
+  const register = (
+    project: TreeProject,
+    task: TreeTask,
+    item?: TreeItem,
+  ) => {
+    const locationLabel = item
+      ? `${project.name} · ${item.title}`
+      : project.id === "P-misc"
+        ? "杂项 · 快记"
+        : `${project.name} · 零散任务`;
+    const searchText = [
+      task.id,
+      task.title,
+      task.summary,
+      task.assignee ?? "",
+      project.name,
+      item?.title ?? "",
+      ...task.feats,
+      ...task.refs,
+    ]
+      .join(" ")
+      .toLocaleLowerCase();
+    const entry: GlobalTaskEntry = {
+      project,
+      item,
+      task,
+      locationLabel,
+      searchText,
+    };
+    idMap.set(task.id, entry);
+    idMap.set(task.id.toLocaleLowerCase(), entry);
+    indexText(tokenIndex, searchText, entry);
+  };
+
+  for (const project of projects) {
+    for (const item of project.items) {
+      for (const task of item.tasks) register(project, task, item);
+    }
+    for (const task of project.tasks) register(project, task);
+  }
+
+  return { idMap, tokenIndex };
+}
+
+function queryTokens(needle: string): string[] {
+  const tokens: string[] = [];
+  for (const seg of needle.split(/[\s/_,.:;!?()[\]{}<>"'`]+/)) {
+    if (!seg) continue;
+    if (seg.length === 1) {
+      tokens.push(seg);
+      continue;
+    }
+    for (let i = 0; i <= seg.length - 2; i++) {
+      tokens.push(seg.slice(i, i + 2));
+    }
+  }
+  return tokens;
+}
+
+// 先按 O(1) 哈希表查精确任务 ID，再用倒排索引按最小桶求交过滤跨项目关键词。
+export function searchGlobalTasks(
+  index: GlobalSearchIndex,
+  rawQuery: string,
+): GlobalSearchResult {
+  const needle = rawQuery.trim().toLocaleLowerCase();
+  if (!needle) return { matches: [] };
+
+  const exactMatch = index.idMap.get(needle);
+  const terms = needle.split(/\s+/).filter(Boolean);
+  const buckets = queryTokens(needle).map((tok) => index.tokenIndex.get(tok));
+  let candidates: GlobalTaskEntry[] = [];
+
+  if (buckets.length > 0 && buckets.every((b): b is Set<GlobalTaskEntry> => !!b)) {
+    buckets.sort((a, b) => a.size - b.size);
+    const [smallest, ...rest] = buckets;
+    candidates = [...smallest].filter(
+      (entry) =>
+        rest.every((b) => b.has(entry)) &&
+        terms.every((t) => entry.searchText.includes(t)),
+    );
+  }
+
+  const ordered = sortTasks(candidates.map((e) => e.task));
+  const byId = new Map(candidates.map((e) => [e.task.id, e]));
+  const matches = ordered
+    .map((t) => byId.get(t.id)!)
+    .filter((e) => e !== exactMatch);
+  if (exactMatch) matches.unshift(exactMatch);
+
+  return exactMatch ? { exactMatch, matches } : { matches };
+}

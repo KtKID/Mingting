@@ -632,16 +632,16 @@ test("步骤漏斗筛选、搜索与 Feat 联动高亮", async ({ page }) => {
   await page.getByRole("button", { name: /^已搁置/ }).click();
   await expect(page.getByRole("button", { name: /废弃草案/ })).toBeVisible();
 
-  // 切回「全部」并按关键词搜索，再测试无匹配空状态。
+  // 切回「全部」并用全局搜索框按关键词搜索，再测试无匹配空状态。
   await page.getByRole("button", { name: /^全部/ }).click();
-  const search = page.getByLabel("搜索事项、feat 或任务");
+  const search = page.getByLabel("全局搜索任务 ID、事项、feat 或关键词");
   await search.fill("独立巡检");
   await expect(
     page.getByRole("button", { name: /独立巡检任务/ }),
   ).toBeVisible();
   await expect(page.getByText("核心流程事项")).toHaveCount(0);
   await search.fill("不存在的关键词xyz");
-  await expect(page.getByText("当前筛选下暂无记录")).toBeVisible();
+  await expect(page.getByText("未找到匹配任务")).toBeVisible();
   await search.fill("");
 
   // 切换「收起已搁置」复选框，确认搁置任务直接展示。
@@ -845,4 +845,175 @@ test("真实目录导入和补扫", async ({ page }) => {
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+// T32：验证跨项目全局搜索（含杂项与零散任务）、精确任务 ID 回车直达及 ?task= 直达链接。
+test("跨项目全局搜索、精确 ID 回车直达与 URL 参数直达", async ({ page }) => {
+  await page.route("**/api/task-records/tree", (route) =>
+    route.fulfill({
+      json: {
+        projects: [
+          {
+            id: "P-alpha",
+            name: "项目甲",
+            items: [
+              {
+                id: "I-1",
+                title: "核心流程",
+                archived: false,
+                features: ["feat01"],
+                coveredFeatures: ["feat01"],
+                tasks: [
+                  {
+                    id: "T-alpha-01",
+                    title: "审批弹窗",
+                    summary: "正常流程",
+                    status: "进行中",
+                    phase: 1,
+                    feats: ["feat01"],
+                    assignee: "codex@mac",
+                    updatedAt: "2026-11-30T10:00:00.000Z",
+                    imported: false,
+                    quick: false,
+                    refs: [],
+                  },
+                ],
+              },
+            ],
+            tasks: [],
+          },
+          {
+            id: "P-zdds",
+            name: "zdds",
+            items: [],
+            tasks: [
+              {
+                id: "T-3abb97a7-8803-4406-ae69-199faf7dcd43",
+                title: "查明占城大师 WebGL 图标漏验",
+                summary: "对照包复验通过",
+                status: "已完成",
+                phase: null,
+                feats: [],
+                assignee: null,
+                updatedAt: "2026-11-30T15:54:05.000Z",
+                imported: false,
+                quick: true,
+                refs: ["reports/cr/cr-report.md"],
+              },
+            ],
+          },
+          {
+            id: "P-misc",
+            name: "杂项",
+            items: [],
+            tasks: [
+              {
+                id: "T-misc-01",
+                title: "Scening 切换 LM Studio",
+                summary: "核对三批截图",
+                status: "已完成",
+                phase: null,
+                feats: [],
+                assignee: null,
+                updatedAt: "2026-11-30T13:53:18.000Z",
+                imported: false,
+                quick: true,
+                refs: [],
+              },
+            ],
+          },
+        ],
+      },
+    }),
+  );
+
+  await page.route("**/api/task-records/tasks/*", (route) => {
+    const id = route.request().url().split("/").pop() ?? "";
+    const detailTask =
+      id === "T-alpha-01"
+        ? {
+            id,
+            projectId: "P-alpha",
+            itemId: "I-1",
+            title: "审批弹窗",
+            type: "开发",
+            phase: 1,
+            feats: ["feat01"],
+            fixes: null,
+            doc: null,
+            branch: null,
+            quick: false,
+            refs: [],
+            summary: "正常流程",
+            status: "进行中",
+            assignee: "codex@mac",
+            metrics: {},
+            acceptedBy: null,
+            acceptanceNote: null,
+            createdAt: "2026-11-30T10:00:00.000Z",
+            updatedAt: "2026-11-30T10:00:00.000Z",
+          }
+        : {
+            id,
+            projectId: "P-zdds",
+            itemId: null,
+            title: "查明占城大师 WebGL 图标漏验",
+            type: "杂项",
+            phase: null,
+            feats: [],
+            fixes: null,
+            doc: null,
+            branch: null,
+            quick: true,
+            refs: ["reports/cr/cr-report.md"],
+            summary: "对照包复验通过",
+            status: "已完成",
+            assignee: null,
+            metrics: {},
+            acceptedBy: null,
+            acceptanceNote: null,
+            createdAt: "2026-11-30T15:54:05.000Z",
+            updatedAt: "2026-11-30T15:54:05.000Z",
+          };
+    return route.fulfill({
+      json: {
+        task: detailTask,
+        item: null,
+        events: [],
+        fixed_by: [],
+      },
+    });
+  });
+
+  await page.goto("/records");
+  // 先切换到「杂项」Tab，验证在杂项页依然可用全局搜索并点击结果行直达「项目甲」。
+  await page.getByRole("tab", { name: /杂项/ }).click();
+  const search = page.getByLabel("全局搜索任务 ID、事项、feat 或关键词");
+  await search.fill("审批弹窗");
+  await page.getByRole("button", { name: /审批弹窗/ }).click();
+  await expect(page.getByRole("tab", { name: /项目甲/ })).toHaveAttribute("aria-selected", "true");
+  const detail = page.getByRole("dialog", { name: "任务详情" });
+  await expect(detail.getByRole("heading", { name: "审批弹窗" })).toBeVisible();
+  await detail.getByRole("button", { name: "关闭任务详情" }).click();
+
+  // 搜索「杂项」快记。
+  await search.fill("LM Studio");
+  await expect(page.getByRole("button", { name: /Scening 切换 LM Studio/ })).toContainText("杂项 · 快记");
+
+  // 输入精确任务 ID，置顶显示「ID 精确匹配」并按回车直达 zdds 详情。
+  await search.fill("T-3abb97a7-8803-4406-ae69-199faf7dcd43");
+  await expect(page.getByText("ID 精确匹配")).toBeVisible();
+  await search.press("Enter");
+  await expect(page.getByRole("tab", { name: /zdds/ })).toHaveAttribute("aria-selected", "true");
+  await expect(detail.getByRole("heading", { name: "查明占城大师 WebGL 图标漏验" })).toBeVisible();
+  await detail.getByRole("button", { name: "关闭任务详情" }).click();
+
+  // 清空搜索恢复当前项目视图。
+  await page.getByRole("button", { name: "清空搜索" }).click();
+  await expect(page.getByRole("button", { name: /查明占城大师 WebGL 图标漏验/ })).toBeVisible();
+
+  // 通过 ?task= 直达链接访问时自动切项目并打开详情。
+  await page.goto("/records?task=T-3abb97a7-8803-4406-ae69-199faf7dcd43");
+  await expect(page.getByRole("tab", { name: /zdds/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("dialog", { name: "任务详情" })).toBeVisible();
 });

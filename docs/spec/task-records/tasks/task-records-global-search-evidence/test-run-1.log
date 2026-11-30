@@ -1,0 +1,17 @@
+$ node --import tsx --test tests/task-records-view.test.ts
+(exit 0)
+
+✔ 步骤序号、状态分桶与事件中文映射准确 (1.035333ms)
+✔ 默认项目选择与 Tab 徽标符合活跃度规则 (0.379625ms)
+✔ Feat 状态聚合与事项真实进度徽标准确 (0.264ms)
+✔ 项目过滤、排序、搁置折叠与辅助格式化覆盖全分支 (10.31675ms)
+✔ 全局搜索双索引支持 O(1) ID 精确命中与跨项目关键词检索 (0.750042ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 109.328709
+

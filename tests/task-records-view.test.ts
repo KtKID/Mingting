@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   PROGRESS_STEPS,
   buildGithubDocUrl,
+  buildGlobalSearchIndex,
   eventKindLabel,
   featProgress,
   filterProject,
@@ -11,6 +12,7 @@ import {
   itemMeta,
   projectCounts,
   projectTabBadge,
+  searchGlobalTasks,
   selectDefaultProjectId,
   sortTasks,
   statusBucket,
@@ -403,4 +405,93 @@ test("项目过滤、排序、搁置折叠与辅助格式化覆盖全分支", ()
     undefined,
   );
   assert.equal(buildGithubDocUrl("KtKID/demo", null, "main"), undefined);
+});
+
+// T31：验证全局搜索双索引（O(1) ID 精确命中 + 跨项目倒排关键词检索，覆盖常规项目、零散任务与杂项）。
+test("全局搜索双索引支持 O(1) ID 精确命中与跨项目关键词检索", () => {
+  const itemTask = makeTask({
+    id: "T-item-01",
+    title: "实现步骤漏斗",
+    summary: "支持按步骤统计",
+    feats: ["feat07"],
+    status: "进行中",
+    updatedAt: "2026-11-30T10:00:00.000Z",
+  });
+  const directTask = makeTask({
+    id: "T-3abb97a7-8803-4406-ae69-199faf7dcd43",
+    title: "查明占城大师 WebGL 图标漏验",
+    summary: "独立对照包复验通过",
+    refs: ["reports/cr/cr-report.md"],
+    quick: true,
+    status: "已完成",
+    updatedAt: "2026-11-30T15:54:05.000Z",
+  });
+  const miscTask = makeTask({
+    id: "T-misc-01",
+    title: "Scening 切换 LM Studio",
+    summary: "核对三批截图",
+    quick: true,
+    status: "已完成",
+    updatedAt: "2026-11-30T13:53:18.000Z",
+  });
+
+  const projects: TreeProject[] = [
+    makeProject({
+      id: "P-mingting",
+      name: "x-mingting",
+      items: [
+        makeItem({ id: "I-1", title: "任务记录", tasks: [itemTask] }),
+      ],
+    }),
+    makeProject({
+      id: "P-zdds",
+      name: "zdds",
+      tasks: [directTask],
+    }),
+    makeProject({
+      id: "P-misc",
+      name: "杂项",
+      tasks: [miscTask],
+    }),
+  ];
+
+  const index = buildGlobalSearchIndex(projects);
+
+  // O(1) ID 哈希精确命中（支持大小写）
+  assert.equal(
+    index.idMap.get("T-3abb97a7-8803-4406-ae69-199faf7dcd43")?.task.id,
+    "T-3abb97a7-8803-4406-ae69-199faf7dcd43",
+  );
+  const byExactId = searchGlobalTasks(
+    index,
+    "t-3abb97a7-8803-4406-ae69-199faf7dcd43",
+  );
+  assert.equal(byExactId.exactMatch?.task.id, directTask.id);
+  assert.equal(byExactId.exactMatch?.locationLabel, "zdds · 零散任务");
+  assert.equal(byExactId.matches[0]?.task.id, directTask.id);
+
+  // 空串返回空结果
+  assert.deepEqual(searchGlobalTasks(index, "   "), { matches: [] });
+
+  // 跨项目英文关键词（大小写不敏感）与单字命中
+  const byWebgl = searchGlobalTasks(index, "webgl 复验");
+  assert.equal(byWebgl.matches.length, 1);
+  assert.equal(byWebgl.matches[0]?.project.id, "P-zdds");
+
+  // 杂项任务可被全局搜索命中
+  const byMisc = searchGlobalTasks(index, "LM Studio");
+  assert.equal(byMisc.matches.length, 1);
+  assert.equal(byMisc.matches[0]?.locationLabel, "杂项 · 快记");
+
+  // 事项任务可通过 feat、项目名与 refs 命中，单字也能匹配，精确 ID 在多命中时仍置顶
+  const byFeat = searchGlobalTasks(index, "feat07");
+  assert.equal(byFeat.matches[0]?.locationLabel, "x-mingting · 任务记录");
+  assert.equal(searchGlobalTasks(index, "x-mingting").matches[0]?.task.id, itemTask.id);
+  assert.equal(searchGlobalTasks(index, "cr-report").matches[0]?.task.id, directTask.id);
+  assert.equal(searchGlobalTasks(index, "漏").matches.length, 2);
+
+  // 不存在词返回空
+  assert.deepEqual(searchGlobalTasks(index, "不存在的关键词xyz"), {
+    matches: [],
+  });
 });

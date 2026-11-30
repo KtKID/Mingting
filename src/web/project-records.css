@@ -418,9 +418,79 @@
 .records-search-input {
   padding: 6px 11px;
   font-size: 12.5px;
-  width: 196px;
+  width: 224px;
   background: var(--bg);
   border-radius: 7px;
+  transition: box-shadow 0.15s ease;
+}
+.records-search-input:focus {
+  outline: none;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.12);
+}
+
+/* 全局跨项目搜索结果 */
+.records-global-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.records-global-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.records-global-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: 100%;
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: inherit;
+  cursor: pointer;
+  transition: box-shadow 0.15s ease, transform 0.15s ease;
+}
+.records-global-row:hover,
+.records-global-row:focus-visible {
+  outline: none;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+  transform: translateY(-1px);
+}
+.records-global-row.exact {
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.08);
+}
+.records-global-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.records-global-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.records-global-loc {
+  font-size: 11.5px;
+  color: var(--muted);
+  background: var(--bg);
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+.records-global-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.records-global-meta code {
+  font-size: 11px;
 }
 .records-shelved-toggle {
   display: inline-flex;

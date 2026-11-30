@@ -1,4 +1,11 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import type { z } from "zod";
 import { bootstrapSchema, type Bootstrap } from "../shared/protocol";
 import { projectDirectoryChoiceSchema } from "../shared/project-records";
@@ -12,16 +19,19 @@ import { PageNav } from "./page-nav";
 import {
   PROGRESS_STEPS,
   buildGithubDocUrl,
+  buildGlobalSearchIndex,
   eventKindLabel,
   filterProject,
   formatFullTime,
   formatShortDate,
   projectCounts,
   projectTabBadge,
+  searchGlobalTasks,
   selectDefaultProjectId,
   stepIndex,
   type FilterBucket,
   type FilteredItem,
+  type GlobalTaskEntry,
   type TaskStatus,
   type TreeProject,
   type TreeTask,
@@ -290,7 +300,9 @@ function TaskDetail({
   const [error, setError] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    dialog.current?.showModal();
+    if (dialog.current && !dialog.current.open) {
+      dialog.current.showModal();
+    }
     const c = new AbortController();
     readApi(
       `/api/task-records/tasks/${encodeURIComponent(id)}`,
@@ -544,6 +556,7 @@ export function ProjectRecordsPage() {
     project: TreeProject;
     id: string;
   }>();
+  const initialTaskApplied = useRef(false);
 
   async function load(signal?: AbortSignal, preferredId?: string) {
     const tree = await readApi(
@@ -552,6 +565,20 @@ export function ProjectRecordsPage() {
       { signal },
     );
     setProjects(tree.projects);
+    if (!initialTaskApplied.current) {
+      initialTaskApplied.current = true;
+      const taskParam = new URLSearchParams(window.location.search).get("task");
+      if (taskParam) {
+        const entry = buildGlobalSearchIndex(tree.projects).idMap.get(
+          taskParam.trim().toLocaleLowerCase(),
+        );
+        if (entry) {
+          setSelectedProjectId(entry.project.id);
+          setSelectedTask({ project: entry.project, id: entry.task.id });
+          return;
+        }
+      }
+    }
     setSelectedProjectId((current) =>
       selectDefaultProjectId(tree.projects, preferredId ?? current),
     );
@@ -620,6 +647,22 @@ export function ProjectRecordsPage() {
     setForm(undefined);
   }
 
+  const searchIndex = useMemo(
+    () => buildGlobalSearchIndex(projects),
+    [projects],
+  );
+  const trimmedQuery = query.trim();
+  const globalSearch = useMemo(
+    () =>
+      trimmedQuery ? searchGlobalTasks(searchIndex, trimmedQuery) : undefined,
+    [searchIndex, trimmedQuery],
+  );
+
+  function openGlobalEntry(entry: GlobalTaskEntry) {
+    setSelectedProjectId(entry.project.id);
+    setSelectedTask({ project: entry.project, id: entry.task.id });
+  }
+
   const hasRecords = projects.some(
     (project) => project.id !== "P-misc" || project.tasks.length > 0,
   );
@@ -628,8 +671,8 @@ export function ProjectRecordsPage() {
   const isMisc = currentProject?.id === "P-misc";
   const counts = currentProject ? projectCounts(currentProject) : undefined;
   const view =
-    currentProject && !isMisc
-      ? filterProject(currentProject, { bucket, query, hideShelved })
+    currentProject && !isMisc && !globalSearch
+      ? filterProject(currentProject, { bucket, query: "", hideShelved })
       : undefined;
   const progressBase = Math.max(counts?.activeTotal ?? 0, 1);
 
@@ -678,6 +721,27 @@ export function ProjectRecordsPage() {
             <h1 className="records-page-title">任务记录</h1>
           )}
           <div className="records-actions">
+            {hasRecords && (
+              <input
+                type="search"
+                className="records-search-input records-global-search"
+                aria-label="全局搜索任务 ID、事项、feat 或关键词"
+                placeholder="全局搜索任务 ID / 关键词…"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  const target =
+                    globalSearch?.exactMatch ??
+                    (globalSearch?.matches.length === 1
+                      ? globalSearch.matches[0]
+                      : undefined);
+                  if (e.key === "Enter" && target) {
+                    e.preventDefault();
+                    openGlobalEntry(target);
+                  }
+                }}
+              />
+            )}
             {hasRecords && currentProject && !isMisc && (
               <button
                 type="button"
@@ -744,6 +808,75 @@ export function ProjectRecordsPage() {
             <h2>暂无任务记录</h2>
             <p>添加项目后查看任务进展。</p>
           </div>
+        ) : globalSearch ? (
+          <section
+            className="records-global-panel"
+            aria-label="全局任务搜索结果"
+          >
+            <div className="records-overview">
+              <div className="records-ov-top">
+                <div className="records-ov-title">
+                  <h1>全局搜索 “{trimmedQuery}”</h1>
+                  <span>
+                    跨全部项目 · 找到 {globalSearch.matches.length} 条任务
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="records-secondary"
+                  onClick={() => setQuery("")}
+                >
+                  清空搜索
+                </button>
+              </div>
+            </div>
+            {globalSearch.matches.length === 0 ? (
+              <div className="records-empty">
+                <h2>未找到匹配任务</h2>
+                <p>可尝试输入完整任务 ID、标题关键词、feat 编号或项目名。</p>
+              </div>
+            ) : (
+              <div className="records-global-list">
+                {globalSearch.matches.map((entry) => {
+                  const isExact = entry === globalSearch.exactMatch;
+                  return (
+                    <button
+                      key={entry.task.id}
+                      type="button"
+                      className={`records-global-row ${isExact ? "exact" : ""}`}
+                      onClick={() => openGlobalEntry(entry)}
+                    >
+                      <span className="records-global-main">
+                        <span className="records-global-title-row">
+                          <strong>{entry.task.title}</strong>
+                          {isExact && (
+                            <span className="records-item-pill tone-done">
+                              ID 精确匹配
+                            </span>
+                          )}
+                          <span className="records-global-loc">
+                            {entry.locationLabel}
+                          </span>
+                        </span>
+                        <span className="records-global-meta">
+                          <code>{entry.task.id}</code>
+                          {entry.task.assignee && (
+                            <span>{entry.task.assignee}</span>
+                          )}
+                        </span>
+                      </span>
+                      <span className="records-task-right">
+                        <Stepper status={entry.task.status} />
+                        <span className="records-task-date">
+                          {formatShortDate(entry.task.updatedAt)}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
         ) : isMisc ? (
           <section className="records-misc-panel" aria-label="杂项快记">
             <div className="records-overview">
@@ -869,14 +1002,6 @@ export function ProjectRecordsPage() {
                     </button>
                   </div>
                   <div className="records-filter-right">
-                    <input
-                      type="search"
-                      className="records-search-input"
-                      aria-label="搜索事项、feat 或任务"
-                      placeholder="搜索事项、feat 或任务"
-                      value={query}
-                      onChange={(e) => setQuery(e.target.value)}
-                    />
                     <label className="records-shelved-toggle">
                       <input
                         type="checkbox"
