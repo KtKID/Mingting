@@ -49,7 +49,7 @@ npm test
 
 | 文件 | 怎样工作及取舍 |
 | --- | --- |
-| [run-regression.ts](../scripts/run-regression.ts) | [`runRegression(approvalOnly)`](../scripts/run-regression.ts#L102) 建批次、冻结输入，再启动后端、构建、网页和审批专项。专项模式只跑构建和审批。[`runStage`](../scripts/run-regression.ts#L24) 收到阶段名称、命令、环境和取消信号，把输出写入批次，记录子进程退出码。中断时停止子进程。统一入口可以保留失败阶段，而后续专项仍能给出自己的结果。 |
+| [run-regression.ts](../scripts/run-regression.ts) | [`runRegression(approvalOnly)`](../scripts/run-regression.ts#L102) 建批次并冻结输入，先构建，再运行后端、网页和审批测试。专项模式只跑构建和审批。[`runStage`](../scripts/run-regression.ts#L24) 收到阶段名称、命令、环境和取消信号，把输出写入批次，记录子进程退出码。中断时停止子进程。统一入口可以保留失败阶段，而后续专项仍能给出自己的结果。 |
 | [approval-archive.ts](../scripts/approval-archive.ts) | [`createApprovalArchive`](../scripts/approval-archive.ts#L83) 按批次 ID 创建清单和十条待执行记录。[`freezeApprovalInputs`](../scripts/approval-archive.ts#L145) 复制录制、核对来源哈希并写入代码基线。[`refreshApprovalCases`](../scripts/approval-archive.ts#L194) 读逐例文件更新通过、失败和未执行数量。[`finishApprovalArchive`](../scripts/approval-archive.ts#L218) 按阶段退出码和审批结果收口。[`atomicJson`](../scripts/approval-archive.ts#L15) 先写临时文件再替换，[`preserveManualReport`](../scripts/approval-archive.ts#L25) 为旧手工回放补历史入口。[`saveApprovalArchive`](../scripts/approval-archive.ts#L135) 校验并写出报告与清单。每批多保存一份输入，换取事后可查。 |
 | [playwright.config.ts](../playwright.config.ts) | [`fakePlatform(database)`](../playwright.config.ts#L8) 以指定数据库启动本机假 ACP 平台，使用独立工作区与明确的测试环境。默认定义桌面和手机两种页面、单个测试工作进程。两组用例依序操作同一个测试服务，完整运行时间包含两组用例的等待。 |
 | [playwright.approval.config.ts](../playwright.approval.config.ts) | 读取批次目录和审批库路径，复用 `fakePlatform`，只发现审批专项文件。单独保存浏览器跟踪与 JSON 结果，逐例证据可在报告页还原。 |
