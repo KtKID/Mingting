@@ -4,7 +4,7 @@
 
 | Spec | 状态 | 拥有什么 | 不管什么 | task 数 | 来源 |
 |---|---|---|---|---|---|
-| [task-records](task-records/spec.md)（任务记录） | 开发中 | 项目登记、事项、任务记录、记录状态与事件时间线、快记、记录字段上限配置 | 执行任务的发布、派发与运行（归 task-board-dispatch、unified-task-publishing、harness-subscriptions）；文档正文 | 0 | 新建 |
+| [task-records](task-records/spec.md)（任务记录） | 一期已验收 | 项目登记、事项、任务记录、记录状态与事件时间线、快记、记录字段上限配置 | 执行任务的发布、派发与运行（归 task-board-dispatch、unified-task-publishing、harness-subscriptions）；文档正文 | 1 | 新建 |
 | [task-board-dispatch](task-board-dispatch/spec.md)（任务中台） | 在用 | 执行任务的发布登记、待派发状态、手动派发 | 任务记录（归 task-records）；执行器领取与执行 | 4 | 原有 |
 | [unified-task-publishing](unified-task-publishing/spec.md)（统一发布） | 在用 | MCP 发单入口（new / append）、发单回执、结果订阅 | 派发规则；唤醒 | 6 | 原有 |
 | [task-turns-and-seq](task-turns-and-seq/spec.md)（多轮与计数） | 在用 | 同一执行任务的轮次 `taskTurn` 与通信序号 `seq` | 发单入口与回执 | 0 | 原有 |

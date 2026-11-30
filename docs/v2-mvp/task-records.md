@@ -405,7 +405,7 @@ x-mingting-tools 里要为各任务类型列出**推荐指标清单**（不强�
 | 12 | 只记录模式 | `main.ts`、`transport/http.ts` | 开关打开时不启动连接器子进程，不挂 ACP、唤醒、目录选择路由 |
 | 13 | HTTPS | 应用外 | Caddy 或 nginx 反向代理 |
 
-**明庭仓库之外：**x-mingting-tools 写入 F0–F9 和推荐指标；各 harness 全局指令加一句触发规则；x-dev-pipeline 的解析器容忍文档底部「明庭记录」一节。
+**明庭仓库之外：**x-mingting-tools 一期交付 F0–F8、F10 和推荐指标；Codex 全局指令加一句触发规则；x-dev-pipeline 的解析器容忍文档底部「明庭记录」一节。
 
 执行相关的 tasks / runs / 派单代码本期不动。
 

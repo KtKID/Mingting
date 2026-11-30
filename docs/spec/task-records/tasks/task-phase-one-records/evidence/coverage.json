@@ -1,0 +1,102 @@
+{
+  "base": "f5acfc01acac86ff00541f318acd2fc5ecee3bb2",
+  "formats": [
+    "lcov",
+    "lcov"
+  ],
+  "total": 927,
+  "covered": 927,
+  "percent": 100.0,
+  "files": {
+    ".agents/skills/x-mingting-tools/scripts/install-codex.py": {
+      "changed_exec": 24,
+      "covered": 24,
+      "uncovered": ""
+    },
+    "src/server/config.ts": {
+      "changed_exec": 15,
+      "covered": 15,
+      "uncovered": ""
+    },
+    "src/server/storage/store.ts": {
+      "changed_exec": 23,
+      "covered": 23,
+      "uncovered": ""
+    },
+    "src/server/storage/task-records-store.ts": {
+      "changed_exec": 125,
+      "covered": 125,
+      "uncovered": ""
+    },
+    "src/server/task-records/remote.ts": {
+      "changed_exec": 24,
+      "covered": 24,
+      "uncovered": ""
+    },
+    "src/server/task-records/service.ts": {
+      "changed_exec": 454,
+      "covered": 454,
+      "uncovered": ""
+    },
+    "src/server/task-records/transport.ts": {
+      "changed_exec": 65,
+      "covered": 65,
+      "uncovered": ""
+    },
+    "src/server/transport/http.ts": {
+      "changed_exec": 4,
+      "covered": 4,
+      "uncovered": ""
+    },
+    "src/server/transport/mcp.ts": {
+      "changed_exec": 4,
+      "covered": 4,
+      "uncovered": ""
+    },
+    "src/shared/task-records.ts": {
+      "changed_exec": 189,
+      "covered": 189,
+      "uncovered": ""
+    }
+  },
+  "not_in_report": {},
+  "exclusions": [],
+  "code_state": {
+    ".agents/skills/x-mingting-tools/scripts/install-codex.py": "4065f263818c0e901255677079ee22e91fa0d73d",
+    "src/server/config.ts": "d495770b474b6e3d9af86aa1163d5c3c2627c3e5",
+    "src/server/storage/store.ts": "aa9dca8d3468de497ddeeb740915c46eaaf4f191",
+    "src/server/storage/task-records-store.ts": "ebe34a88638f1e552a7d0f528f211831e03e72e9",
+    "src/server/task-records/remote.ts": "2033f2feeb1c86376443c6659a63f6f90dcf9ad4",
+    "src/server/task-records/service.ts": "bf2842ff2310540cb6f678ae105bef344fe90db6",
+    "src/server/task-records/transport.ts": "dfd528db6b304408126935c11600e6bc66bac950",
+    "src/server/transport/http.ts": "30c0c565b754322ecec894fb038028302fd8f6f7",
+    "src/server/transport/mcp.ts": "850b0cb3439287ac6911b076dcda0159171634ef",
+    "src/shared/task-records.ts": "412383ccb1285a4ffef2046155b3de43fa980d11",
+    "tests/platform.test.ts": "f071bf7ccec3a889121ccafe9f0dff6338135a44",
+    "tests/task-records.test.ts": "0c723089864b96b195e7879791cee39fbd90f42e"
+  },
+  "reports": [
+    "docs/spec/task-records/tasks/task-phase-one-records/evidence/installer.lcov",
+    "docs/spec/task-records/tasks/task-phase-one-records/evidence/task-records.lcov"
+  ],
+  "runs": [
+    {
+      "cmd": "python3 docs/spec/task-records/tasks/task-phase-one-records/evidence/coverage-install.py docs/spec/task-records/tasks/task-phase-one-records/evidence/installer.lcov",
+      "exit": 0,
+      "log": "docs/spec/task-records/tasks/task-phase-one-records/evidence/test-run-1.log"
+    },
+    {
+      "cmd": "node --experimental-transform-types --import ./docs/spec/task-records/tasks/task-phase-one-records/evidence/coverage-resolve-types.mjs --experimental-test-coverage --test-reporter=lcov --test-reporter-destination=docs/spec/task-records/tasks/task-phase-one-records/evidence/task-records.lcov --test-coverage-include=src/server/config.ts --test-coverage-include=src/server/storage/store.ts --test-coverage-include=src/server/storage/task-records-store.ts --test-coverage-include=src/server/transport/http.ts --test-coverage-include=src/server/transport/mcp.ts '--test-coverage-include=src/server/task-records/*.ts' --test-coverage-include=src/shared/task-records.ts --test tests/task-records.test.ts",
+      "exit": 0,
+      "log": "docs/spec/task-records/tasks/task-phase-one-records/evidence/test-run-2.log"
+    },
+    {
+      "cmd": "cd '/private/tmp/mingting-codex-t2.3Mb7zYKe/regression-src' && npm run build && npm test",
+      "exit": 0,
+      "log": "docs/spec/task-records/tasks/task-phase-one-records/evidence/test-run-3.log"
+    }
+  ],
+  "finished_at": 1796005498.869382,
+  "tests_ok": true,
+  "ok": true
+}

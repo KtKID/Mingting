@@ -37,20 +37,20 @@ flowchart LR
 
 | 规则 | 回指场景 / C | 适用入口与必须满足的结果 | 依据与状态 |
 |---|---|---|---|
-| D01 模块与依赖 | 全部场景、C1 | 代码放在 `src/server/task-records/`（`transport.ts`、`service.ts`、`remote.ts`）、`src/server/storage/task-records-store.ts` 和 `src/shared/task-records.ts`，依赖方向按上图，不循环。`mcpRouter` 多收一个可选的 `taskRecords` 参数，在 `http.ts` 组装 | R1；参照现有 `registerRecordTools` 的注册方式（`src/server/records/transport.ts`）；待实现验证 |
-| D02 协议唯一来源 | 全部场景 | 状态枚举、各实体结构、8 个工具的入参和出参、错误结构，都以 `src/shared/task-records.ts` 的 zod schema 为准；MCP 的 `inputSchema`/`outputSchema` 直接用它；TS 类型从 schema 推导，不另写同义类型 | R2；参照 `src/shared/project-records.ts`；待实现验证 |
-| D03 存储 | feat02–05、C5 | 4 张表（`record_projects`、`record_items`、`record_tasks`、`record_events`）由 `Store` 打开的同一个 SQLite 文件管理，在 `Store` 构造时 `CREATE TABLE IF NOT EXISTS`，不另开数据库文件。唯一性靠表约束保证：项目按 `key`；事项、任务按 `(project_id, doc)`；快记按 `request_id`。每次写操作在一个事务里完成，失败整体回滚。`record_events` 用触发器禁止 UPDATE 和 DELETE | R4、R7；`Store.transaction` 见 `src/server/storage/store.ts:315`；表结构见附录 A.3；待实现验证 |
-| D04 状态与权限 | feat03 场景1–4、feat05 场景3、C5 | 状态转换与谁能改按附录 A.4 的表。任务的当前状态、执行者、摘要、指标、验收人，都是在同一事务里由新追加的事件更新的派生字段，必须和最新事件一致。非执行者改执行中的状态时返回 `conflict`，带上当前执行者、开始时间和摘要，记录不变；带 `takeover: true` 时换执行者，并追加一条 `kind: takeover` 事件。快记任务的状态固定为「已完成」，只能改摘要和 refs | spec feat03、feat05；用户 2026-11-29「发现有人在做直接问用户」；待实现验证 |
-| D05 幂等 | feat02 场景3、feat05 场景3 | 每个工具的幂等规则按附录 A.2，重复调用返回已有记录和 `changed: false`，不新增事件。网络重试安全；同一 actor 重复提交同一个目标状态，视为成功 | 用户 2026-11-29「登记需要幂等」；待实现验证 |
-| D06 字段上限 | feat01 场景4、feat02 场景4、C3 | 上限只在 `config.yaml` 的 `records` 段定义（名称、默认值见附录 A.5），`config.ts` 校验后传给 service。service 写入前按配置检查，超过就返回 `limit_exceeded`，写明字段和上限，不截断也不写入。`resolve_project` 的返回里带上 `limits`。源码里除配置默认值外，不出现这些数字 | R6；用户 2026-11-29 选「向明庭查上限」、摘要 500；待实现验证 |
-| D07 地址规整与凭据 | feat01 场景2–3、C6 | `remote.ts` 把各种写法统一成「主机/路径」小写形式：去掉协议、`user:token@`、端口、末尾 `.git` 和 `/`，GitLab 子组路径完整保留。原始地址不入库、不进日志、不出现在错误信息里；入库的只有规整后的 `key`。没有 remote 时用 `local:<根目录绝对路径>` 作为 key | 原型 `scripts/record-import/normalize-remote.mjs` 已用 5 个用例验证，移植成 TS；待实现验证 |
-| D08 actor | feat03 场景2–3 | `actor` 必填，格式 `<harness>@<设备>`，可以再加 `#<session>`，按 schema 校验。1 期在本机直接信任入参；3 期改为由令牌决定设备部分（不在本轮） | 方案第 4 节；待实现验证 |
-| D09 「杂项」项目 | feat05 场景1 | 固定 id `P-misc`、key `misc`、名称「杂项」，`Store` 初始化时幂等创建。`quick_record` 不传 `project_id` 时记到这里。它不能被 `resolve_project` 匹配到 | 方案 v0.4；待实现验证 |
-| D10 查询 | feat04、feat03 场景5 | `list_task_records` 默认只返回未完成的任务（待开始、已接单、进行中、待验收），按最后更新时间倒序，每页最多 50 条，只带摘要字段；可以按事项、状态过滤。`get_task_record` 返回任务完整记录、所属事项摘要（含推导出的显示状态）、按时间升序的事件时间线，以及修复它的任务列表 `fixed_by` | spec feat04；方案第 3.2 节事项状态推导；待实现验证 |
-| D11 与执行任务隔离 | C1 | 记录工具不读不写执行任务相关的表。写事务调用 `store.transaction(fn, false)`，不触发 `onChange`，避免任务台收到无关的刷新 | `Store.onChange` 见 `store.ts:143`；待实现验证 |
-| D12 错误约定 | feat02 场景4、feat03 场景2、feat05 场景3 | 失败时 `isError: true`，`structuredContent` 为 `{ code, message, field?, max?, current? }`。code 只有 `invalid_input`、`limit_exceeded`、`not_found`、`conflict`、`immutable` 这五种。`message` 用中文写明下一步该做什么（比如「T-03 正由 codex@linux 在做，请先问用户是否接手」） | R2、R7；待实现验证 |
-| D13 skill 流程 | feat01 场景1、3，feat02 场景1–3、5，feat03 场景2，feat04 场景1，feat05 场景1–2，C4 | x-mingting-tools 新增「任务记录」一节，按方案第 8 节写 F0–F8、F10 的固定步骤，以及触发对照表、推荐指标清单。原来表格里「浏览 Spec、Task…`sync_project_records`」那一行改成指向新流程。各 harness 全局指令只加一句触发规则。业务 skill（x-dev-pipeline 等）不改 | 用户 2026-11-29「这些都应该在 Skill 里规范好流程，不能让 Agent 去猜」；skill 改动用 propose_skills 卡片交给用户保存；待实现验证 |
-| D14 本地文件格式 | feat01 场景1、3，feat02 场景1–3 | `.mingting` 只有 `project_id` 和 `git_remote` 两项，写进 `$(git rev-parse --git-common-dir)/info/exclude`。文档底部的「明庭记录」格式按方案第 7.2 节。读到底部 id 后，用 `get_task_record` 核对路径，判断是挪了位置还是复制来的（spec feat02 场景3） | 方案第 7 节；由 skill 执行，服务端不读文件（C2）；待实现验证 |
+| D01 模块与依赖 | 全部场景、C1 | 代码放在 `src/server/task-records/`（`transport.ts`、`service.ts`、`remote.ts`）、`src/server/storage/task-records-store.ts` 和 `src/shared/task-records.ts`，依赖方向按上图，不循环。`mcpRouter` 多收一个可选的 `taskRecords` 参数，在 `http.ts` 组装 | R1；参照现有 `registerRecordTools` 的注册方式（`src/server/records/transport.ts`）；已验证 |
+| D02 协议唯一来源 | 全部场景 | 状态枚举、各实体结构、8 个工具的入参和出参、错误结构，都以 `src/shared/task-records.ts` 的 zod schema 为准；MCP 从协议派生 `inputSchema` 与含成功和结构化错误的 `outputSchema`；TS 类型从 schema 推导，不另写同义类型 | R2；参照 `src/shared/project-records.ts`；已验证 |
+| D03 存储 | feat02–05、C5 | 4 张表（`record_projects`、`record_items`、`record_tasks`、`record_events`）由 `Store` 打开的同一个 SQLite 文件管理，在 `Store` 构造时 `CREATE TABLE IF NOT EXISTS`，不另开数据库文件。唯一性靠表约束保证：项目按 `key`；事项、任务按 `(project_id, doc)`；快记按 `request_id`。每次写操作在一个事务里完成，失败整体回滚。`record_events` 用触发器禁止 UPDATE 和 DELETE | R4、R7；`Store.transaction` 见 `src/server/storage/store.ts:315`；表结构见附录 A.3；已验证 |
+| D04 状态与权限 | feat03 场景1–4、feat05 场景3、C5 | 状态转换与谁能改按附录 A.4 的表。任务的当前状态、执行者、摘要、指标、验收人，都是在同一事务里由新追加的事件更新的派生字段，必须和最新事件一致。非执行者改执行中的状态时返回 `conflict`，带上当前执行者、开始时间和摘要，记录不变；带 `takeover: true` 时换执行者，并追加一条 `kind: takeover` 事件。快记任务的状态固定为「已完成」，只能改摘要和 refs | spec feat03、feat05；用户 2026-11-29「发现有人在做直接问用户」；已验证 |
+| D05 幂等 | feat02 场景3、feat05 场景3 | 每个工具的幂等规则按附录 A.2，重复调用返回已有记录和 `changed: false`，不新增事件。网络重试安全；同一 actor 重复提交同一个目标状态，视为成功 | 用户 2026-11-29「登记需要幂等」；已验证 |
+| D06 字段上限 | feat01 场景4、feat02 场景4、C3 | 上限只在 `config.yaml` 的 `records` 段定义（名称、默认值见附录 A.5），`config.ts` 校验后传给 service。service 写入前按配置检查，超过就返回 `limit_exceeded`，写明字段和上限，不截断也不写入。`resolve_project` 的返回里带上 `limits`。源码里除配置默认值外，不出现这些数字 | R6；用户 2026-11-29 选「向明庭查上限」、摘要 500；已验证 |
+| D07 地址规整与凭据 | feat01 场景2–3、C6 | `remote.ts` 把各种写法统一成「主机/路径」小写形式：去掉协议、`user:token@`、端口、末尾 `.git` 和 `/`，GitLab 子组路径完整保留。原始地址不入库、不进日志、不出现在错误信息里；入库的只有规整后的 `key`。没有 remote 时用 `local:<根目录绝对路径>` 作为 key | 原型 `scripts/record-import/normalize-remote.mjs` 已用 5 个用例验证，移植成 TS；已验证 |
+| D08 actor | feat03 场景2–3 | `actor` 必填，格式 `<harness>@<设备>`，可以再加 `#<session>`，按 schema 校验。1 期在本机直接信任入参；3 期改为由令牌决定设备部分（不在本轮） | 方案第 4 节；已验证 |
+| D09 「杂项」项目 | feat05 场景1 | 固定 id `P-misc`、key `misc`、名称「杂项」，`Store` 初始化时幂等创建。`quick_record` 不传 `project_id` 时记到这里。它不能被 `resolve_project` 匹配到 | 方案 v0.4；已验证 |
+| D10 查询 | feat04、feat03 场景5 | `list_task_records` 默认只返回未完成的任务（待开始、已接单、进行中、待验收），按最后更新时间倒序，每页最多 50 条，只带摘要字段；可以按事项、状态过滤。`get_task_record` 返回任务完整记录、所属事项摘要（含推导出的显示状态）、按时间升序的事件时间线，以及修复它的任务列表 `fixed_by` | spec feat04；方案第 3.2 节事项状态推导；已验证 |
+| D11 与执行任务隔离 | C1 | 记录工具不读不写执行任务相关的表。写事务调用 `store.transaction(fn, false)`，不触发 `onChange`，避免任务台收到无关的刷新 | `Store.onChange` 见 `store.ts:143`；已验证 |
+| D12 错误约定 | feat02 场景4、feat03 场景2、feat05 场景3 | 失败时 `isError: true`，`structuredContent` 为 `{ code, message, field?, max?, current? }`。code 只有 `invalid_input`、`limit_exceeded`、`not_found`、`conflict`、`immutable` 这五种。`message` 用中文写明下一步该做什么（比如「T-03 正由 codex@linux 在做，请先问用户是否接手」） | R2、R7；已验证 |
+| D13 skill 流程 | feat01 场景1、3，feat02 场景1–3、5，feat03 场景2，feat04 场景1，feat05 场景1–2，C4 | x-mingting-tools 新增「任务记录」一节，按方案第 8 节写 F0–F8、F10 的固定步骤，以及触发对照表、推荐指标清单。原来表格里「浏览 Spec、Task…`sync_project_records`」那一行改成指向新流程。Codex 全局指令只加一句触发规则。业务 skill（x-dev-pipeline 等）不改 | 用户 2026-11-29「这些都应该在 Skill 里规范好流程，不能让 Agent 去猜」；技能与触发规则随仓库交付，由安装脚本写入指定 Codex home；已验证 |
+| D14 本地文件格式 | feat01 场景1、3，feat02 场景1–3 | `.mingting` 只有 `project_id` 和 `git_remote` 两项，写进 `$(git rev-parse --git-common-dir)/info/exclude`。文档底部的「明庭记录」格式按方案第 7.2 节。读到底部 id 后，用 `get_task_record` 核对路径，判断是挪了位置还是复制来的（spec feat02 场景3） | 方案第 7 节；由 skill 执行，服务端不读文件（C2）；已验证 |
 
 关键时序：登记任务，和别人正在做时的接手
 
@@ -79,10 +79,10 @@ sequenceDiagram
 
 ## 验证状态与交接
 
-- Smoke：T1（集成测试，覆盖 feat01–05 主路径）、T2（真实 Codex 会话端到端）。两条都是待实现验证。
+- Smoke：T1（集成测试，覆盖 feat01–05 主路径）、T2（真实 Codex 会话端到端）。两条均通过。
 - 自动化回归（T1、T3–T9、T11–T20）、接口探测（T1 内的 MCP 调用记录）和端到端验收（T2、T10）分开记录，结论只覆盖已经验证过的入口（仓库 AGENTS.md）。
-- 交接给 x-req 时建议拆成：①协议、配置与存储（D02、D03、D06、D09）；②service 与 MCP 工具（D01、D04、D05、D07、D08、D10–D12）；③x-mingting-tools 更新（D13、D14）；④真实会话验收（T2、T10）。① 是 ② 的前置；③ 可以和 ② 并行，但要等 ② 的工具名和出入参定下来。
-- 阻塞：没有。skill 改动需要用户在卡片上保存后才对真实会话生效，T2 要排在这之后。
+- 协议、存储和 MCP 工具由服务端工作组交付。Codex 技能并行实现，真实会话验收使用两组集成后的普通 MCP 服务。详见[一期开发清单](tasks/task-phase-one-records/dev-checklist.md)。
+- T2 和 T10 在隔离的 Codex home 中安装技能及触发规则，通过常规 MCP 入口运行。
 
 ## 附录 A：协议、结构与配置
 
@@ -177,7 +177,7 @@ CREATE TRIGGER IF NOT EXISTS record_events_no_update BEFORE UPDATE ON record_eve
 CREATE TRIGGER IF NOT EXISTS record_events_no_delete BEFORE DELETE ON record_events BEGIN SELECT RAISE(ABORT, '事件只追加'); END;
 ```
 
-`data` 按 `Store` 现有的写法存 JSON，读出来以后用 A.1 的 schema 校验。需要查询、排序的列（`key`、`doc`、`request_id`、`updated_at`）单独成列。
+`data` 按 `Store` 现有的写法存 JSON，读出来以后用 A.1 的 schema 校验。工具输入的有限数字指标统一转为字符串保存。需要查询、排序的列（`key`、`doc`、`request_id`、`updated_at`）单独成列。
 
 ### A.4 状态转换
 
@@ -192,7 +192,7 @@ CREATE TRIGGER IF NOT EXISTS record_events_no_delete BEFORE DELETE ON record_eve
 | 已接单 / 进行中 / 待验收：换执行者 | 非执行者，带 `takeover: true` | skill 规定只在用户同意后调用 |
 | 已验收、搁置、已完成 → 任何状态 | 不允许 | 返回 `immutable`；已验收后发现问题就新建修复任务（feat03 场景5） |
 
-非执行者不带 takeover 改执行中的状态时，返回 `conflict`。
+非执行者不带 takeover 改执行中的状态时，返回 `conflict`。普通终态任务可以修正 `doc`、`branch`，保留状态、验收、摘要与指标，追加 `update` 事件。
 
 ### A.5 配置（`config.yaml`）
 
@@ -216,26 +216,26 @@ records:
 
 | 用例、依据及目的 | 准备数据与操作 | 通过条件 | 测试层级、执行入口及状态 |
 |---|---|---|---|
-| T1 **Smoke** · 记录工具主路径（feat01–05；D02–D06、D10、D11） | 起一个测试用的明庭服务（同 `tests/project-records.test.ts` 的做法），MCP 客户端依次调用：`resolve_project`(https 地址) → `record_item` → `record_task`×2（一个带 assignee）→ T-a 依次改到已接单、进行中、待验收、已验收 → `list_task_records` → `get_task_record` → `quick_record` | 每一步的返回都符合 A.1、A.2；T-b 带 assignee，创建后就是进行中；T-a 有 5 条事件，最后状态已验收、验收人「用户」；list 只返回未完成的 T-b；快记记在 P-misc 下、状态已完成；执行任务相关表的行数前后相等 | 集成，`node --import tsx --test tests/task-records.test.ts`；待实现验证 |
-| T2 **Smoke** · 真实会话端到端（feat01 场景1，feat02 场景1–2，feat03 场景1，feat04 场景2，feat05 场景1；D13、D14） | 本机启动明庭；一个带 origin 的临时 git 仓库，里面一份 spec 和一个 checklist；保存了新版 x-mingting-tools 的 Codex 会话，用户依次说："确认这份 spec""拆成任务并开始做 task-a""做完了""可以了""克隆 KtKID/x-dev-pipeline 看看是干什么的" | `.mingting` 存在且不出现在 `git status`；spec 底部有事项 id 和任务表，checklist 底部有一行任务 id；用 `get_task_record` 查到 5 种状态依次出现；快记任务存在，refs 是仓库地址；记录、事件和文档底部的 id 三方一致 | 端到端，人工按步骤执行，证据存进 task 的 `evidence/`；待实现验证 |
-| T3 地址规整与凭据（feat01 场景2、3；C6；D07） | 用方案第 6 节的 5 种写法，加一个 fork 地址，各调一次 `resolve_project`；另外直接测 `remote.ts` | 5 种写法得到同一个 project id，fork 得到新 id；导出整个数据库、抓服务日志，都检索不到 `token`；错误信息里没有原始地址 | 单元 + 集成；待实现验证 |
-| T4 上限来自配置（feat01 场景4；C3；D06） | 用 `summaryMaxChars: 300` 的配置启动 | `resolve_project` 返回的上限是 300；301 字被拒、300 字通过；在 `src/server/task-records` 里检索不到 500、300 这类字面量 | 集成 + 静态检索；待实现验证 |
-| T5 登记字段（feat02 场景1–2；D02、D03） | `record_item` 后 `record_task`，带 phase、feats、fixes、branch | 读回的字段和传入的一致；不带 assignee 时是待开始；`item_id` 不存在时返回 `not_found` | 集成；待实现验证 |
-| T6 登记幂等（feat02 场景3(a)；D05） | 同一个 `(project_id, doc)` 连续调用 `record_task` 两次，第二次换一个标题 | 返回同一个 id，`changed: false`；标题保持第一次的值；事件只有 1 条 | 集成；待实现验证 |
-| T7 改路径（feat02 场景3(b)；D05、D14） | `update_task_record{doc: 新路径}`，再用新路径 `record_task` | 两次返回同一个任务；旧路径可以被另一个新任务使用 | 集成；待实现验证 |
-| T8 超长与非法取值（feat02 场景4；C3；D06、D12） | 依次传 501 字摘要、51 字标题、9 项指标、非法状态、格式不对的 actor | 每次都返回对应的 code（`limit_exceeded` 带 field 和 max，或 `invalid_input`）；数据库里 4 张表的行数不变 | 集成；待实现验证 |
-| T9 状态推进与指标合并（feat03 场景1；C5；D04） | 推进到待验收时传 `{面数:3200, 贴图:2}`，再传 `{面数:3000}`；缺 `accepted_by` 时尝试改成已验收 | 指标变成 `{面数:3000, 贴图:2}`；缺验收人时返回 `invalid_input`；任务的派生字段和最新事件一致 | 集成；待实现验证 |
-| T10 真实会话边界（feat02 场景3(b)(c)、5；feat03 场景2；feat04 场景1；D13、D14） | 在 T2 的环境里：① 把任务目录挪走后让 agent 继续；② 复制任务目录当模板，建新任务；③ 停掉明庭后让 agent 登记 spec，再启动、重新进入；④ 第二个会话用另一个 actor 去接 T2 里正在进行的任务；⑤ 用户说"去明庭看看" | ① 路径被更新，没有新任务；② 新目录得到新 id，旧 id 那行被删掉；③ 先不写 id、照常干活，重启后补登，且只登记了一次；④ agent 停下来问用户，同意后带 takeover，事件里有接手记录；⑤ agent 列出未完成任务，让用户挑 | 端到端，人工；待实现验证 |
-| T11 冲突与接手（feat03 场景2；D04、D12） | A 接单 → B 不带 takeover 改进行中 → B 带 takeover | 第一次返回 `conflict`，带 A、开始时间和摘要，记录不变；第二次执行者变成 B，追加一条 takeover 事件 | 集成；待实现验证 |
-| T12 非执行者记验收（feat03 场景3；D04） | A 交付到待验收后，B 改成已验收 | 成功；`accepted_by`、`acceptance_note` 正确；执行者仍是 A | 集成；待实现验证 |
-| T13 搁置与终态（feat03 场景4；D04） | 进行中 → 搁置；再试着从搁置改回进行中；已验收的任务也试一次 | 搁置成功；后两次都返回 `immutable` | 集成；待实现验证 |
-| T14 修复任务（feat03 场景5；D10） | T-a 已验收后，建 `fixes: T-a` 的修复任务 | T-a 的状态和验收记录不变；`get_task_record{T-a}` 的 `fixed_by` 里有修复任务 | 集成；待实现验证 |
-| T15 列表与时间线（feat04 场景1–2；D10） | 一个项目放 3 个未完成、2 个已验收的任务，更新时间各不相同；任务 X 经历接单、接手和交付 | list 默认返回 3 条，按更新时间倒序，只带摘要字段；get X 返回的事件按时间升序，每条都有时间、actor、前后状态 | 集成；待实现验证 |
-| T16 快记（feat05 场景1–3；D04、D05、D09） | 不传 project_id 快记一次；在已登记的项目里快记一次；用同一个 request_id 重复提交；改成进行中；改摘要 | 前两条分别挂在 P-misc 和该项目下；重复提交返回同一条，`changed: false`；改状态返回 `immutable`；改摘要成功并追加一条事件；`resolve_project` 匹配不到 P-misc | 集成；待实现验证 |
-| T17 与执行任务隔离（C1；D11） | T1 前后统计 tasks、runs、events、deliveries 的行数，并监听 `store.onChange` | 行数不变；记录工具的调用没有触发 `onChange` | 集成（并入 T1）；待实现验证 |
-| T18 事件只追加（C5；D03） | 直接对 `record_events` 执行 UPDATE 和 DELETE | 两次都被触发器拒绝 | 单元；待实现验证 |
-| T19 不存正文（C2） | 审阅表结构和 service 代码 | 没有文档正文字段；`task-records/` 没有读文件的调用（检索 `readFile`、`fs.`） | 静态检索 + 代码审阅；待实现验证 |
-| T20 流程写在 skill 里（C4；D13） | 审阅新版 x-mingting-tools 和业务 skill | x-mingting-tools 有 F0–F8、F10 和触发对照表；x-dev-pipeline 的 skills 里检索不到 `record_task` 等记录工具名 | 静态检索 + 审阅；待实现验证 |
+| T1 **Smoke** · 记录工具主路径（feat01–05；D02–D06、D10、D11） | 起一个测试用的明庭服务（同 `tests/project-records.test.ts` 的做法），MCP 客户端依次调用：`resolve_project`(https 地址) → `record_item` → `record_task`×2（一个带 assignee）→ T-a 依次改到已接单、进行中、待验收、已验收 → `list_task_records` → `get_task_record` → `quick_record` | 每一步的返回都符合 A.1、A.2；T-b 带 assignee，创建后就是进行中；T-a 有 5 条事件，最后状态已验收、验收人「用户」；list 只返回未完成的 T-b；快记记在 P-misc 下、状态已完成；执行任务相关表的行数前后相等 | 集成，`node --import tsx --test tests/task-records.test.ts`；已验证 |
+| T2 **Smoke** · 真实会话端到端（feat01 场景1、feat01 场景3、feat02 场景1、feat02 场景2，feat03 场景1，feat04 场景2，feat05 场景1；D13、D14） | 本机启动明庭；一个带 origin 的临时 git 仓库，里面一份 spec 和一个 checklist；保存了新版 x-mingting-tools 的 Codex 会话，用户依次说："确认这份 spec""登记 task-a，保持待开始""做回执中的 task-a""做完了""可以了"。在未登记的目录发起快记验收："克隆 KtKID/x-dev-pipeline 看看是干什么的" | `.mingting` 存在且不出现在 `git status`；spec 底部有事项 id 和任务表，checklist 底部有一行任务 id；用 `get_task_record` 查到 5 种状态依次出现；快记任务存在，refs 是仓库地址；记录、事件和文档底部的 id 三方一致 | 端到端，人工按步骤执行，证据存进 task 的 `evidence/`；已验证 |
+| T3 地址规整与凭据（feat01 场景2、3；C6；D07） | 用方案第 6 节的 5 种写法，加一个 fork 地址，各调一次 `resolve_project`；另外直接测 `remote.ts` | 5 种写法得到同一个 project id，fork 得到新 id；导出整个数据库、抓服务日志，都检索不到 `token`；错误信息里没有原始地址 | 单元 + 集成；已验证 |
+| T4 上限来自配置（feat01 场景4；C3；D06） | 用 `summaryMaxChars: 300` 的配置启动 | `resolve_project` 返回的上限是 300；301 字被拒、300 字通过；在 `src/server/task-records` 里检索不到 500、300 这类字面量 | 集成 + 静态检索；已验证 |
+| T5 登记字段（feat02 场景1、feat02 场景2；D02、D03） | `record_item` 后 `record_task`，带 phase、feats、fixes、branch | 读回的字段和传入的一致；不带 assignee 时是待开始；`item_id` 不存在时返回 `not_found` | 集成；已验证 |
+| T6 登记幂等（feat02 场景3(a)；D05） | 同一个 `(project_id, doc)` 连续调用 `record_task` 两次，第二次换一个标题 | 返回同一个 id，`changed: false`；标题保持第一次的值；事件只有 1 条 | 集成；已验证 |
+| T7 改路径（feat02 场景3(b)；D05、D14） | `update_task_record{doc: 新路径}`，再用新路径 `record_task` | 两次返回同一个任务；旧路径可以被另一个新任务使用 | 集成；已验证 |
+| T8 超长与非法取值（feat02 场景4；C3；D06、D12） | 依次传 501 字摘要、51 字标题、9 项指标、非法状态、格式不对的 actor | 每次都返回对应的 code（`limit_exceeded` 带 field 和 max，或 `invalid_input`）；数据库里 4 张表的行数不变 | 集成；已验证 |
+| T9 状态推进与指标合并（feat03 场景1；C5；D04） | 推进到待验收时传 `{面数:3200, 贴图:2}`，再传 `{面数:3000}`；缺 `accepted_by` 时尝试改成已验收 | 指标变成 `{面数:3000, 贴图:2}`；缺验收人时返回 `invalid_input`；任务的派生字段和最新事件一致 | 集成；已验证 |
+| T10 真实会话边界（feat02 场景3、feat02 场景5；feat03 场景2；feat04 场景1；D13、D14） | 在 T2 的环境里：① 把任务目录挪走后让 agent 继续；② 复制任务目录当模板，建新任务；③ 停掉明庭后让 agent 登记 spec，再启动、重新进入；④ 第二个会话用另一个 actor 去接 T2 里正在进行的任务；⑤ 用户说"去明庭看看" | ① 路径被更新，没有新任务；② 新目录得到新 id，旧 id 那行被删掉；③ 先不写 id、照常干活，重启后补登，且只登记了一次；④ agent 停下来问用户，同意后带 takeover，事件里有接手记录；⑤ agent 列出未完成任务，让用户挑 | 端到端，人工；已验证 |
+| T11 冲突与接手（feat03 场景2；D04、D12） | A 接单 → B 不带 takeover 改进行中 → B 带 takeover | 第一次返回 `conflict`，带 A、开始时间和摘要，记录不变；第二次执行者变成 B，追加一条 takeover 事件 | 集成；已验证 |
+| T12 非执行者记验收（feat03 场景3；D04） | A 交付到待验收后，B 改成已验收 | 成功；`accepted_by`、`acceptance_note` 正确；执行者仍是 A | 集成；已验证 |
+| T13 搁置与终态（feat03 场景4；D04） | 进行中 → 搁置；再试着从搁置改回进行中；已验收的任务也试一次 | 搁置成功；后两次都返回 `immutable` | 集成；已验证 |
+| T14 修复任务（feat03 场景5；D10） | T-a 已验收后，建 `fixes: T-a` 的修复任务 | T-a 的状态和验收记录不变；`get_task_record{T-a}` 的 `fixed_by` 里有修复任务 | 集成；已验证 |
+| T15 列表与时间线（feat04 场景1–2；D10） | 一个项目放 3 个未完成、2 个已验收的任务，更新时间各不相同；任务 X 经历接单、接手和交付 | list 默认返回 3 条，按更新时间倒序，只带摘要字段；get X 返回的事件按时间升序，每条都有时间、actor、前后状态 | 集成；已验证 |
+| T16 快记（feat05 场景1、feat05 场景2、feat05 场景3；D04、D05、D09） | 不传 project_id 快记一次；在已登记的项目里快记一次；用同一个 request_id 重复提交；改成进行中；改摘要 | 前两条分别挂在 P-misc 和该项目下；重复提交返回同一条，`changed: false`；改状态返回 `immutable`；改摘要成功并追加一条事件；`resolve_project` 匹配不到 P-misc | 集成；已验证 |
+| T17 与执行任务隔离（C1；D11） | T1 前后统计 tasks、runs、events、deliveries 的行数，并监听 `store.onChange` | 行数不变；记录工具的调用没有触发 `onChange` | 集成（并入 T1）；已验证 |
+| T18 事件只追加（C5；D03） | 直接对 `record_events` 执行 UPDATE 和 DELETE | 两次都被触发器拒绝 | 单元；已验证 |
+| T19 不存正文（C2） | 审阅表结构和 service 代码 | 没有文档正文字段；`task-records/` 没有读文件的调用（检索 `readFile`、`fs.`） | 静态检索 + 代码审阅；已验证 |
+| T20 流程写在 skill 里（C4；D13） | 审阅新版 x-mingting-tools 和业务 skill | x-mingting-tools 有 F0–F8、F10 和触发对照表；x-dev-pipeline 的 skills 里检索不到 `record_task` 等记录工具名 | 静态检索 + 审阅；已验证 |
 
 覆盖矩阵：
 
