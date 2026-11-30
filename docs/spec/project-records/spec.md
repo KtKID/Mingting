@@ -2,7 +2,7 @@
 
 > 模块：project-records
 > 管哪些代码：src/shared/project-records.ts、src/server/records/、src/web/project-records.tsx
-> 状态：已完成
+> 状态：停用（2026-11-29 起由 [task-records](../task-records/spec.md) 取代）
 > 最近更新：2026-11-29
 
 项目记录保存用户手动读取的 Spec、Task、内部步骤和交付依据，供 Web 与后续其他展示客户端共用。已有任务也可以通过独立脚本手动导入。
@@ -93,3 +93,4 @@
 | 2026-11-16 | 新增系统目录选择与 Git 根目录预填 | [选择项目目录](tasks/task-project-directory-picker.md) | 已完成 |
 | 2026-11-29 | 项目记录由用户手动采集，进入页面读取一次快照 | [项目记录页面](tasks/task-project-records.md)，feat01 场景2、feat02 场景4 | 已验收 |
 | 2026-11-29 | 用现有脚本在隔离库验证一个真实任务的导入、重跑和失败保留 | feat05 场景1–3 | 已验收 |
+| 2026-11-29 | 停用：旧项目采集与 /records 看板不再维护，任务记录改由 agent 主动登记，见 [task-records](../task-records/spec.md) | 用户 2026-11-29「那个已经退役不考虑」，选「新建 task-records」 | 已退役 |
