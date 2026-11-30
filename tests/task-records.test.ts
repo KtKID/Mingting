@@ -151,6 +151,7 @@ test("任务记录 MCP：登记、状态、接手、快记与存储约束", asyn
     task_id: task.id,
     actor: "codex@linux",
     to: "待验收",
+    summary: "交付模型",
     metrics: { 面数: "3000" },
   });
   const accepted = await call("update_task_record", {
@@ -176,20 +177,37 @@ test("任务记录 MCP：登记、状态、接手、快记与存储约束", asyn
   assert.equal(detail.task.acceptedBy, "用户");
   assert.equal(detail.task.acceptanceNote, "可以");
   assert.equal(detail.task.assignee, "codex@linux");
-  assert.ok(
-    detail.events.every(
-      (e: any) =>
-        typeof e.actor === "string" &&
-        "from" in e &&
-        "to" in e &&
-        typeof e.summary === "string",
+  // 精确核对时间线，防止读取时把最后一位执行者或交付摘要套到历史事件。
+  assert.deepEqual(
+    detail.events.map(
+      ({
+        actor,
+        kind,
+        from,
+        to,
+        summary,
+      }: {
+        actor: string;
+        kind: string;
+        from: string | null;
+        to: string | null;
+        summary?: string;
+      }) => [actor, kind, from, to, summary],
     ),
+    [
+      ["codex@mac", "create", null, "待开始", "摘要"],
+      ["codex@mac", "status", "待开始", "已接单", "摘要"],
+      ["codex@mac", "status", "已接单", "进行中", "摘要"],
+      ["codex@mac", "status", "进行中", "待验收", "摘要"],
+      ["codex@linux", "takeover", "待验收", "进行中", "摘要"],
+      ["codex@linux", "status", "进行中", "待验收", "交付模型"],
+      ["codex@mac", "status", "待验收", "已验收", "交付模型"],
+    ],
   );
   assert.deepEqual(
     detail.events.map((e: any) => e.at),
     [...detail.events.map((e: any) => e.at)].sort(),
   );
-  assert.ok(detail.events.some((e: any) => e.kind === "takeover"));
   assert.equal(
     (await call("list_task_records", { project_id: project.id }))
       .structuredContent.tasks.length,
