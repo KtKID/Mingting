@@ -3,7 +3,7 @@
 > 模块：engineering
 > 管哪些代码：整个仓库的目录结构、依赖、构建、CI、部署脚本
 > 状态：在用
-> 最近更新：2026-11-16
+> 最近更新：2026-11-30
 
 ## 放什么
 
@@ -11,7 +11,8 @@
 
 ## 任务
 
-暂无。[服务端脚本分组迁移](../../task/task-server-module-layout.md) 建议归到这里，目前作为待定项留在原位，见 [spec 目录](../README.md#待定)。
+- [干净检出可以运行完整回归](tasks/task-ci-build-before-regression.md)
+- [服务端脚本分组迁移](../../task/task-server-module-layout.md) 建议归到这里，目前作为待定项留在原位，见 [spec 目录](../README.md#待定)。
 
 ## 变更记录
 
