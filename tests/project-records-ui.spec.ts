@@ -14,6 +14,7 @@ test("普通 MCP 记录在真实任务树中展示", async ({ page, baseURL }, t
   const projectName = `接入项目 ${suffix}`;
   const otherName = `另一个项目 ${suffix}`;
   const quickTitle = `快捷记录 ${suffix}`;
+  const oldQuickTitle = `较早的快记 ${suffix}`;
   const client = new Client({ name: "codex-records-smoke", version: "1" });
   try {
     await client.connect(
@@ -102,6 +103,17 @@ test("普通 MCP 记录在真实任务树中展示", async ({ page, baseURL }, t
         ],
       },
     });
+    const firstQuick = outputs.quick_record.parse(
+      await call("quick_record", {
+        title: oldQuickTitle,
+        summary: "先写的一条",
+        actor: "codex@mac",
+        request_id: `records-smoke-old-${suffix}`,
+      }),
+    ).task;
+    await expect
+      .poll(Date.now)
+      .toBeGreaterThan(Date.parse(firstQuick.updatedAt));
     await call("quick_record", {
       title: quickTitle,
       summary: "快记摘要",
@@ -115,6 +127,16 @@ test("普通 MCP 记录在真实任务树中展示", async ({ page, baseURL }, t
     await expect(
       nav.getByRole("link", { name: "任务记录", exact: true }),
     ).toHaveCount(1);
+    const pageRecordRequests: string[] = [];
+    page.on("request", (request) => {
+      const { pathname } = new URL(request.url());
+      if (
+        pathname.startsWith("/api/task-records/") ||
+        pathname.startsWith("/api/project-records/")
+      ) {
+        pageRecordRequests.push(`${request.method()} ${pathname}`);
+      }
+    });
     await nav.getByRole("link", { name: "任务记录", exact: true }).click();
     await expect(page).toHaveURL(/\/records$/);
     const projects = page.locator(".records-tree > details");
@@ -142,9 +164,16 @@ test("普通 MCP 记录在真实任务树中展示", async ({ page, baseURL }, t
       otherProject.getByRole("button", { name: /直接归到其他项目/ }),
     ).toBeVisible();
     await projects.last().getByText("杂项", { exact: true }).click();
-    await expect(
-      projects.last().getByRole("button", { name: new RegExp(quickTitle) }),
-    ).toContainText("临时调研材料");
+    const quickRows = projects
+      .last()
+      .getByRole("button")
+      .filter({
+        hasText: new RegExp(`${quickTitle}|${oldQuickTitle}`),
+      });
+    await expect(quickRows).toHaveCount(2);
+    await expect(quickRows.first()).toContainText(quickTitle);
+    await expect(quickRows.first()).toContainText("临时调研材料");
+    await expect(quickRows.last()).toContainText(oldQuickTitle);
 
     const taskRow = primary.getByRole("button", { name: /正式任务/ });
     await expect(taskRow).toContainText("进行中 · 2 期 · feat01 · codex@mac");
@@ -161,6 +190,12 @@ test("普通 MCP 记录在真实任务树中展示", async ({ page, baseURL }, t
     await expect(detail.locator(".records-timeline li").last()).toContainText(
       "真实进度摘要",
     );
+    expect(pageRecordRequests).toEqual([
+      "GET /api/task-records/tree",
+      `GET /api/task-records/tasks/${task.id}`,
+    ]);
+    await page.keyboard.press("Escape");
+    await expect(detail).toBeHidden();
   } finally {
     await client.close();
   }
@@ -318,6 +353,8 @@ test("添加项目与补扫反馈", async ({ page }) => {
   await expect(page.getByRole("alert")).toContainText("项目不匹配");
   await expect(page.getByText("项目甲", { exact: true })).toBeVisible();
   expect(reads).toBe(2);
+  await rescan.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(rescan).toBeHidden();
 });
 
 // 通过真实网页入口导入同一 Git 样本，核对补扫保留已验收状态和来源。

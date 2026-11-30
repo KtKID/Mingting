@@ -1,6 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  rmSync,
+  mkdirSync,
+  writeFileSync,
+  existsSync,
+} from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -329,4 +335,95 @@ test("批量导入只补缺并在非法行时整体回滚", async (t) => {
     },
   });
   assert.equal(retry.structuredContent.items.created, 1);
+});
+
+test("浏览器读取不加载扫描器，详情意外错误统一脱敏", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "records-read-canary-"));
+  const marker = join(root, "importer-loaded");
+  const importer = join(root, "canary.mjs");
+  // 模块加载即写标记，扫描结果留空；GET 必须保持标记不存在。
+  writeFileSync(
+    importer,
+    `import {writeFileSync} from 'node:fs';\nwriteFileSync(${JSON.stringify(marker)}, 'loaded');\nexport function readGitRemote() { return null; }\nexport function scanProject() { return {items: [], tasks: [], warnings: []}; }\n`,
+  );
+  const configPath = join(root, "config.yaml");
+  writeFileSync(
+    configPath,
+    `tasks:\n  wakeupResultTextLimit: 5000\nrecords:\n  importerPath: ${JSON.stringify(importer)}\n`,
+  );
+  const platform = createPlatform({
+    dbPath: join(root, "db"),
+    workspace: root,
+    mode: "fake",
+    configPath,
+  });
+  const server = createServer(platform.app);
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const base = `http://127.0.0.1:${address.port}`;
+  const client = new Client({ name: "canary-test", version: "1" });
+  t.after(async () => {
+    await client.close();
+    await platform.service.close();
+    server.closeAllConnections();
+    await new Promise<void>((r) => server.close(() => r()));
+    platform.store.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(base + "/mcp")),
+  );
+  const result = await client.callTool({
+    name: "quick_record",
+    arguments: {
+      title: "读取",
+      summary: "摘要",
+      request_id: "canary",
+      actor: "codex@mac",
+    },
+  });
+  const taskId = (result.structuredContent as { task: { id: string } }).task.id;
+  const boot = await fetch(base + "/api/bootstrap");
+  const cookie = boot.headers.get("set-cookie")!.split(";")[0];
+  const { csrf } = (await boot.json()) as { csrf: string };
+  assert.equal(
+    (await fetch(base + "/api/task-records/tree", { headers: { cookie } }))
+      .status,
+    200,
+  );
+  assert.equal(
+    (
+      await fetch(base + "/api/task-records/tasks/" + taskId, {
+        headers: { cookie },
+      })
+    ).status,
+    200,
+  );
+  assert.equal(existsSync(marker), false);
+  // 存储读取突然抛出含敏感内容的异常，HTTP 只能返回统一错误。
+  const fault = t.mock.method(platform.store.taskRecords, "task", () => {
+    throw new Error("private-storage-failure");
+  });
+  const failed = await fetch(base + "/api/task-records/tasks/" + taskId, {
+    headers: { cookie },
+  });
+  assert.equal(failed.status, 500);
+  assert.deepEqual(await failed.json(), { error: "服务错误" });
+  fault.mock.restore();
+  const repo = join(root, "repo");
+  mkdirSync(repo);
+  execFileSync("git", ["init", "-q", repo]);
+  const imported = await fetch(base + "/api/task-records/import", {
+    method: "POST",
+    headers: {
+      cookie,
+      origin: base,
+      "x-csrf-token": csrf,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ projectRoot: repo }),
+  });
+  assert.equal(imported.status, 200, await imported.clone().text());
+  assert.equal(existsSync(marker), true);
 });
