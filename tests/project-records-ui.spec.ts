@@ -114,13 +114,15 @@ test("普通 MCP 记录在真实任务树中展示", async ({ page, baseURL }, t
     await expect
       .poll(Date.now)
       .toBeGreaterThan(Date.parse(firstQuick.updatedAt));
-    await call("quick_record", {
-      title: quickTitle,
-      summary: "快记摘要",
-      actor: "codex@mac",
-      refs: ["临时调研材料"],
-      request_id: `records-smoke-${suffix}`,
-    });
+    const latestQuick = outputs.quick_record.parse(
+      await call("quick_record", {
+        title: quickTitle,
+        summary: "快记摘要",
+        actor: "codex@mac",
+        refs: ["临时调研材料"],
+        request_id: `records-smoke-${suffix}`,
+      }),
+    ).task;
 
     await page.goto("/");
     const nav = page.getByRole("navigation", { name: "工作空间页面" });
@@ -190,9 +192,20 @@ test("普通 MCP 记录在真实任务树中展示", async ({ page, baseURL }, t
     await expect(detail.locator(".records-timeline li").last()).toContainText(
       "真实进度摘要",
     );
+    await page.keyboard.press("Escape");
+    await expect(detail).toBeHidden();
+    await quickRows.first().click();
+    await expect(
+      detail.getByRole("heading", { name: quickTitle }),
+    ).toBeVisible();
+    await expect(detail.getByRole("heading", { name: "参考" })).toBeVisible();
+    await expect(
+      detail.getByText("临时调研材料", { exact: true }),
+    ).toBeVisible();
     expect(pageRecordRequests).toEqual([
       "GET /api/task-records/tree",
       `GET /api/task-records/tasks/${task.id}`,
+      `GET /api/task-records/tasks/${latestQuick.id}`,
     ]);
     await page.keyboard.press("Escape");
     await expect(detail).toBeHidden();
@@ -307,6 +320,14 @@ test("任务记录树和详情", async ({ page }) => {
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBeTruthy();
+  await detail.getByRole("button", { name: "关闭任务详情" }).click();
+  await page.route("**/api/task-records/tasks/T-1", (route) =>
+    route.fulfill({ status: 404, json: { error: "任务不存在，请检查编号" } }),
+  );
+  await page.getByRole("button", { name: /实现功能/ }).click();
+  await expect(detail.getByRole("alert")).toContainText(
+    "任务不存在，请检查编号",
+  );
 });
 
 // 选择器取消和导入失败保留树；成功回执显示新增、已有数量并重新读取。
@@ -355,6 +376,23 @@ test("添加项目与补扫反馈", async ({ page }) => {
   expect(reads).toBe(2);
   await rescan.getByRole("button", { name: "取消", exact: true }).click();
   await expect(rescan).toBeHidden();
+  await page.route("**/api/project-records/choose-directory", (route) =>
+    route.fulfill({ status: 503, json: { error: "无法打开文件夹选择器" } }),
+  );
+  await page.getByRole("button", { name: "添加项目" }).click();
+  await form.getByRole("button", { name: "选择文件夹" }).click();
+  await expect(form.getByRole("alert")).toContainText("无法打开文件夹选择器");
+  await expect(form.getByLabel("项目目录")).toBeEditable();
+});
+
+// 服务读取失败时页面展示原因，并阻止尚未初始化的导入操作。
+test("任务树读取失败时反馈错误", async ({ page }) => {
+  await page.route("**/api/task-records/tree", (route) =>
+    route.fulfill({ status: 503, json: { error: "读取任务记录失败" } }),
+  );
+  await page.goto("/records");
+  await expect(page.getByRole("alert")).toHaveText("读取任务记录失败");
+  await expect(page.getByRole("button", { name: "添加项目" })).toBeDisabled();
 });
 
 // 通过真实网页入口导入同一 Git 样本，核对补扫保留已验收状态和来源。

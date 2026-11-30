@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { scanProject } from "../.agents/skills/x-mingting-tools/scripts/record-import/scan.js";
 
 test("扫描历史任务并限制字段，跳过越界链接", () => {
@@ -509,4 +510,27 @@ test("路径检查时文件消失会跳过扫描", async (t) => {
     mocked.mock.restore();
     syncBuiltinESMExports();
   }
+});
+
+test("原生扫描任务正文并跳过缺少锚点或路径的链接", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const root = makeProject({
+    "body.md":
+      "# 任务\n> 状态：进行中\n\n## 目标\n\n第一行正文\n第二行正文\n\n[无锚点](../../spec.md) [无路径](#feat01)\n",
+  });
+  const scanner = join(
+    process.cwd(),
+    ".agents/skills/x-mingting-tools/scripts/record-import/scan.ts",
+  );
+  // 原生 Node 执行正式扫描器，验证多行正文和两类不完整链接。
+  const program = `import { scanProject } from ${JSON.stringify(pathToFileURL(scanner).href)}; process.stdout.write(JSON.stringify(scanProject(process.argv[1], {})));`;
+  const plan = JSON.parse(
+    execFileSync(
+      process.execPath,
+      ["--input-type=module", "-e", program, root],
+      { encoding: "utf8" },
+    ),
+  );
+  assert.equal(plan.tasks[0].summary, "第一行正文第二行正文");
+  assert.deepEqual(plan.tasks[0].feats, []);
 });
