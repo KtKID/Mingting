@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { TaskRecordsStore } from "./task-records-store.js";
 import {
   discussionGroupSchema,
   discussionMessageSchema,
@@ -148,6 +149,7 @@ function summarizeUsage(runs: Run[]): TaskDetail["usageSummary"] {
 
 export class Store {
   private db: DatabaseSync;
+  readonly taskRecords: TaskRecordsStore;
   /** 为存储变更提供默认空回调，组装服务时可以替换。 */
   onChange = () => {};
   private inTransaction = false;
@@ -162,6 +164,27 @@ export class Store {
     closeSync(fd);
     chmodSync(path, 0o600);
     this.db = new DatabaseSync(path);
+    this.taskRecords = new TaskRecordsStore(this.db, this);
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS record_projects (id TEXT PRIMARY KEY, key TEXT NOT NULL UNIQUE, data TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS record_items (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES record_projects(id), doc TEXT NOT NULL, data TEXT NOT NULL, UNIQUE(project_id,doc));
+      CREATE TABLE IF NOT EXISTS record_tasks (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES record_projects(id), item_id TEXT REFERENCES record_items(id), doc TEXT, request_id TEXT UNIQUE, updated_at TEXT NOT NULL, data TEXT NOT NULL, UNIQUE(project_id,doc));
+      CREATE TABLE IF NOT EXISTS record_events (task_id TEXT NOT NULL REFERENCES record_tasks(id), seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(task_id,seq));
+      CREATE TRIGGER IF NOT EXISTS record_events_no_update BEFORE UPDATE ON record_events BEGIN SELECT RAISE(ABORT,'事件只追加'); END;
+      CREATE TRIGGER IF NOT EXISTS record_events_no_delete BEFORE DELETE ON record_events BEGIN SELECT RAISE(ABORT,'事件只追加'); END;
+    `);
+    this.db
+      .prepare("INSERT OR IGNORE INTO record_projects VALUES (?, ?, ?)")
+      .run(
+        "P-misc",
+        "misc",
+        JSON.stringify({
+          id: "P-misc",
+          key: "misc",
+          name: "杂项",
+          createdAt: now(),
+        }),
+      );
     this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
       CREATE TABLE IF NOT EXISTS project_records (id TEXT PRIMARY KEY, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS discussion_groups (group_id TEXT PRIMARY KEY NOT NULL, title_json TEXT NOT NULL, created_at TEXT NOT NULL);

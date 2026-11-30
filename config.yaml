@@ -8,3 +8,14 @@ tasks:
 web:
   # 允许嵌入明庭任务台的本机 KMH 来源，包含端口。
   frameAncestor: http://127.0.0.1:60000
+
+records:
+  titleMaxChars: 50
+  summaryMaxChars: 500
+  acceptanceNoteMaxChars: 100
+  metricMaxCount: 8
+  metricKeyMaxChars: 20
+  metricValueMaxChars: 40
+  refMaxCount: 3
+  refMaxChars: 200
+  listPageSize: 50

@@ -1,4 +1,5 @@
 import express from "express";
+import { TaskRecordsService } from "../task-records/service.js";
 import { LIMITS } from "../../shared/protocol.js";
 import { loadConfig } from "../config.js";
 import { Store } from "../storage/store.js";
@@ -29,9 +30,10 @@ type Config = {
 /** 组装任务服务、数据库、中间件与 HTTP 路由。 */
 export function createPlatform(config: Config) {
   const { workspace, mode = "codex" } = config;
-  const { tasks, web } = loadConfig(config.configPath);
+  const { tasks, web, records: recordLimits } = loadConfig(config.configPath);
   const store = new Store(config.dbPath);
   const records = new ProjectRecords(store);
+  const taskRecords = new TaskRecordsService(store.taskRecords, recordLimits);
   const discussions = new DiscussionService(store);
   const service = new TaskService(
     store,
@@ -68,6 +70,7 @@ export function createPlatform(config: Config) {
       wakeupHost?.publisher,
       records,
       discussions,
+      taskRecords,
     ),
   );
   app.use(webAssetsRouter());

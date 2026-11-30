@@ -929,6 +929,14 @@ test("real HTTP MCP publish → SQLite → ACP child permission → browser API 
     assert.deepEqual(
       (await client.listTools()).tools.map((t) => t.name),
       [
+        "resolve_project",
+        "record_item",
+        "update_item",
+        "record_task",
+        "update_task_record",
+        "list_task_records",
+        "get_task_record",
+        "quick_record",
         "sync_project_records",
         "create_discussion_group",
         "post_discussion_message",

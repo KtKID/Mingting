@@ -12,7 +12,22 @@ const frameAncestorSchema = z.url().refine((value) => {
   );
 }, "web.frameAncestor 需要本机 KMH 的 HTTP 来源，如 http://127.0.0.1:60000");
 
+export const recordsConfigSchema = z
+  .object({
+    titleMaxChars: z.int().positive().default(50),
+    summaryMaxChars: z.int().positive().default(500),
+    acceptanceNoteMaxChars: z.int().positive().default(100),
+    metricMaxCount: z.int().positive().default(8),
+    metricKeyMaxChars: z.int().positive().default(20),
+    metricValueMaxChars: z.int().positive().default(40),
+    refMaxCount: z.int().positive().default(3),
+    refMaxChars: z.int().positive().default(200),
+    listPageSize: z.int().positive().max(50).default(50),
+  })
+  .strict();
+export type RecordsConfig = z.infer<typeof recordsConfigSchema>;
 const configSchema = z.strictObject({
+  records: recordsConfigSchema.default(() => recordsConfigSchema.parse({})),
   web: z
     .strictObject({ frameAncestor: frameAncestorSchema.optional() })
     .optional(),

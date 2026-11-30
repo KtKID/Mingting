@@ -1,3 +1,5 @@
+import { registerTaskRecordTools } from "../task-records/transport.js";
+import type { TaskRecordsService } from "../task-records/service.js";
 import { Router, type Request } from "express";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -32,6 +34,7 @@ export function mcpRouter(
   readPublisher?: (request: Request, raw: unknown) => HostPublisher,
   records?: ProjectRecords,
   discussions?: DiscussionService,
+  taskRecords?: TaskRecordsService,
 ) {
   const router = Router();
   const { store } = service;
@@ -39,6 +42,7 @@ export function mcpRouter(
   router.post("/mcp", async (req, res) => {
     // 为当前请求创建无会话的 MCP 服务，注册工具并处理请求。
     const mcp = new McpServer({ name: "task-platform-mvp", version: "0.2.0" });
+    if (taskRecords) registerTaskRecordTools(mcp, taskRecords);
     if (records) registerRecordTools(mcp, records);
     if (discussions) registerDiscussionTools(mcp, discussions);
     mcp.registerTool(

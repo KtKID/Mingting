@@ -1,0 +1,454 @@
+import { randomUUID } from "node:crypto";
+import { isAbsolute } from "node:path";
+import {
+  inputs,
+  type RecordTask,
+  type RecordEvent,
+} from "../../shared/task-records.js";
+import type { RecordsConfig } from "../config.js";
+import { TaskRecordsStore } from "../storage/task-records-store.js";
+import { normalizeRemote } from "./remote.js";
+
+type Name = keyof typeof inputs;
+export class RecordError extends Error {
+  constructor(
+    public code: string,
+    message: string,
+    public extra: Record<string, unknown> = {},
+  ) {
+    super(message);
+  }
+}
+const fail = (
+  code: string,
+  message: string,
+  extra: Record<string, unknown> = {},
+) => {
+  throw new RecordError(code, message, extra);
+};
+const id = (prefix: string) => `${prefix}-${randomUUID()}`;
+const now = () => new Date().toISOString();
+const same = (a: unknown, b: unknown) =>
+  JSON.stringify(a) === JSON.stringify(b);
+export class TaskRecordsService {
+  constructor(
+    private db: TaskRecordsStore,
+    private limits: RecordsConfig,
+  ) {}
+  call(name: Name, raw: unknown): unknown {
+    const parsed = inputs[name].safeParse(raw);
+    if (!parsed.success)
+      return fail(
+        "invalid_input",
+        `参数无效：${parsed.error.issues[0]?.path.join(".") || "请求"}，请检查输入`,
+      );
+    const a = parsed.data as any;
+    for (const key of ["doc"])
+      if (
+        a[key] &&
+        (isAbsolute(a[key]) ||
+          /^[A-Za-z]:/.test(a[key]) ||
+          a[key].includes("\\") ||
+          a[key].split("/").some((v: string) => !v || v === "." || v === ".."))
+      )
+        return fail("invalid_input", "doc 需要规范的项目内相对路径");
+    const check = (field: string, value: string | undefined, max: number) => {
+      if (value !== undefined && [...value].length > max)
+        fail("limit_exceeded", `${field} 超过上限 ${max}，请缩短`, {
+          field,
+          max,
+        });
+    };
+    check("title", a.title, this.limits.titleMaxChars);
+    check("summary", a.summary, this.limits.summaryMaxChars);
+    check(
+      "acceptance_note",
+      a.acceptance_note,
+      this.limits.acceptanceNoteMaxChars,
+    );
+    if (a.refs) {
+      if (a.refs.length > this.limits.refMaxCount)
+        fail("limit_exceeded", `refs 超过上限 ${this.limits.refMaxCount}`, {
+          field: "refs",
+          max: this.limits.refMaxCount,
+        });
+      for (const ref of a.refs) check("refs", ref, this.limits.refMaxChars);
+    }
+    const validateMetrics = (metrics: Record<string, string>) => {
+      if (Object.keys(metrics).length > this.limits.metricMaxCount)
+        fail(
+          "limit_exceeded",
+          `metrics 超过上限 ${this.limits.metricMaxCount}`,
+          { field: "metrics", max: this.limits.metricMaxCount },
+        );
+      for (const [k, v] of Object.entries(metrics)) {
+        check("metric_key", k, this.limits.metricKeyMaxChars);
+        check("metric_value", v, this.limits.metricValueMaxChars);
+      }
+    };
+    if (a.metrics) {
+      a.metrics = Object.fromEntries(
+        Object.entries(a.metrics).map(([k, v]) => [k, String(v)]),
+      );
+      validateMetrics(a.metrics);
+    }
+    return this.db.transaction(() => {
+      const project = (pid: string) =>
+        this.db.project(pid) ?? fail("not_found", "项目不存在，请先登记项目");
+      const task = (tid: string) =>
+        this.db.task(tid) ?? fail("not_found", "任务不存在，请检查编号");
+      const event = (
+        t: RecordTask,
+        actor: string,
+        kind: RecordEvent["kind"],
+        from: RecordTask["status"] | null,
+      ) => {
+        const e: RecordEvent = {
+          seq: this.db.events(t.id).length + 1,
+          at: t.updatedAt,
+          actor,
+          kind,
+          from,
+          to: t.status,
+          summary: t.summary,
+          metrics: t.metrics,
+          assignee: t.assignee,
+          acceptedBy: t.acceptedBy,
+          acceptanceNote: t.acceptanceNote,
+          refs: t.refs,
+        };
+        this.db.addEvent(t.id, e);
+      };
+      if (name === "resolve_project") {
+        let key: string;
+        if (a.git_remote) {
+          try {
+            key = normalizeRemote(a.git_remote);
+          } catch {
+            return fail("invalid_input", "远程地址无效，请检查地址");
+          }
+        } else {
+          if (!a.local_root || !isAbsolute(a.local_root))
+            return fail("invalid_input", "请提供远程地址或本地绝对路径");
+          key = `local:${a.local_root}`;
+        }
+        const existing = this.db.projectByKey(key);
+        if (existing)
+          return { project: existing, limits: this.limits, created: false };
+        const p = {
+          id: id("P"),
+          key,
+          name: a.name || key.split("/").pop() || key,
+          createdAt: now(),
+        };
+        this.db.putProject(p);
+        return { project: p, limits: this.limits, created: true };
+      }
+      if (name === "record_item") {
+        project(a.project_id);
+        const found = this.db.itemByDoc(a.project_id, a.doc);
+        if (found) return { item: found, changed: false };
+        const time = now();
+        const item = {
+          id: id("I"),
+          projectId: a.project_id,
+          title: a.title,
+          summary: a.summary,
+          doc: a.doc,
+          createdAt: time,
+          updatedAt: time,
+        };
+        this.db.putItem(item);
+        return { item, changed: true };
+      }
+      if (name === "update_item") {
+        const old = this.db.item(a.item_id) ?? fail("not_found", "事项不存在");
+        const item = {
+          ...old,
+          title: a.title ?? old.title,
+          summary: a.summary ?? old.summary,
+          doc: a.doc ?? old.doc,
+        };
+        if (same(item, old)) return { item: old, changed: false };
+        const collision = this.db.itemByDoc(old.projectId, item.doc);
+        if (collision && collision.id !== old.id)
+          return fail("conflict", "文档路径已登记");
+        item.updatedAt = now();
+        this.db.putItem(item);
+        return { item, changed: true };
+      }
+      if (name === "record_task") {
+        project(a.project_id);
+        if (a.item_id) {
+          const item = this.db.item(a.item_id);
+          if (!item || item.projectId !== a.project_id)
+            return fail("not_found", "事项不存在或不属于该项目");
+        }
+        if (a.fixes) {
+          const fixed = task(a.fixes);
+          if (fixed.projectId !== a.project_id)
+            return fail("invalid_input", "被修复任务不属于该项目");
+        }
+        const old = this.db.taskByDoc(a.project_id, a.doc);
+        if (old) return { task: old, changed: false };
+        const time = now();
+        const t: RecordTask = {
+          id: id("T"),
+          projectId: a.project_id,
+          itemId: a.item_id ?? null,
+          title: a.title,
+          type: a.type,
+          phase: a.phase ?? null,
+          feats: a.feats ?? [],
+          fixes: a.fixes ?? null,
+          doc: a.doc,
+          branch: a.branch ?? null,
+          quick: false,
+          refs: [],
+          summary: a.summary,
+          status: a.assignee ? "进行中" : "待开始",
+          assignee: a.assignee ?? null,
+          metrics: {},
+          acceptedBy: null,
+          acceptanceNote: null,
+          createdAt: time,
+          updatedAt: time,
+        };
+        this.db.putTask(t);
+        event(t, a.actor, "create", null);
+        return { task: t, changed: true };
+      }
+      if (name === "quick_record") {
+        const old = this.db.taskByRequest(a.request_id);
+        if (old) {
+          if (
+            (a.project_id ?? "P-misc") !== old.projectId ||
+            a.title !== old.title ||
+            (a.type !== undefined && a.type !== old.type)
+          )
+            return fail(
+              "conflict",
+              "request_id 已用于其他快记，请使用新的 request_id",
+            );
+          const t = { ...old, summary: a.summary, refs: a.refs ?? old.refs };
+          if (same(t, old)) return { task: old, changed: false };
+          t.updatedAt = now();
+          this.db.putTask(t);
+          event(t, a.actor, "update", old.status);
+          return { task: t, changed: true };
+        }
+        const pid = a.project_id ?? "P-misc";
+        project(pid);
+        const time = now();
+        const t: RecordTask = {
+          id: id("T"),
+          projectId: pid,
+          itemId: null,
+          title: a.title,
+          type: a.type ?? "杂项",
+          phase: null,
+          feats: [],
+          fixes: null,
+          doc: null,
+          branch: null,
+          quick: true,
+          refs: a.refs ?? [],
+          summary: a.summary,
+          status: "已完成",
+          assignee: null,
+          metrics: {},
+          acceptedBy: null,
+          acceptanceNote: null,
+          createdAt: time,
+          updatedAt: time,
+        };
+        this.db.putTask(t, a.request_id);
+        event(t, a.actor, "create", null);
+        return { task: t, changed: true };
+      }
+      if (name === "update_task_record") {
+        const old = task(a.task_id);
+        const to = a.to ?? old.status;
+        if (
+          old.quick &&
+          (a.to !== undefined ||
+            a.metrics ||
+            a.doc ||
+            a.branch ||
+            a.accepted_by ||
+            a.acceptance_note ||
+            a.takeover)
+        )
+          return fail("immutable", "快记状态固定，只能修改摘要和引用");
+        if (!old.quick && ["已验收", "搁置", "已完成"].includes(old.status)) {
+          const pointerOnly =
+            (a.doc !== undefined || a.branch !== undefined) &&
+            a.to === undefined &&
+            a.summary === undefined &&
+            a.metrics === undefined &&
+            a.accepted_by === undefined &&
+            a.acceptance_note === undefined &&
+            !a.takeover;
+          if (pointerOnly) {
+            const doc = a.doc ?? old.doc;
+            const branch = a.branch ?? old.branch;
+            if (doc === old.doc && branch === old.branch)
+              return { task: old, changed: false };
+            if (doc) {
+              const existing = this.db.taskByDoc(old.projectId, doc);
+              if (existing && existing.id !== old.id)
+                return fail("conflict", "文档路径已登记");
+            }
+            const updated = { ...old, doc, branch, updatedAt: now() };
+            this.db.putTask(updated);
+            event(updated, a.actor, "update", old.status);
+            return { task: updated, changed: true };
+          }
+          const last = this.db.events(old.id).at(-1);
+          if (
+            a.to === old.status &&
+            last?.actor === a.actor &&
+            (a.summary === undefined || a.summary === old.summary) &&
+            (a.accepted_by === undefined || a.accepted_by === old.acceptedBy) &&
+            (a.acceptance_note === undefined ||
+              a.acceptance_note === old.acceptanceNote) &&
+            (a.metrics === undefined ||
+              Object.entries(a.metrics).every(
+                ([k, v]) => old.metrics[k] === v,
+              )) &&
+            (a.doc === undefined || a.doc === old.doc) &&
+            (a.branch === undefined || a.branch === old.branch) &&
+            !a.takeover
+          )
+            return { task: old, changed: false };
+          return fail("immutable", "任务已经结束，请新建任务");
+        }
+        const active = ["已接单", "进行中", "待验收"].includes(old.status);
+        const other = active && old.assignee !== a.actor;
+        const accepting = old.status === "待验收" && to === "已验收";
+        if (
+          other &&
+          !accepting &&
+          !a.takeover &&
+          (a.to || a.summary !== undefined || a.metrics || a.doc || a.branch)
+        ) {
+          const history = this.db.events(old.id);
+          let startedAt = old.createdAt;
+          for (let i = history.length - 1; i >= 0; i--) {
+            if (history[i].assignee !== old.assignee) break;
+            startedAt = history[i].at;
+          }
+          return fail(
+            "conflict",
+            `任务正由 ${old.assignee} 执行，请先问用户是否接手`,
+            {
+              current: {
+                assignee: old.assignee,
+                startedAt,
+                summary: old.summary,
+              },
+            },
+          );
+        }
+        const allowed: Record<string, string[]> = {
+          待开始: ["已接单", "搁置"],
+          已接单: ["进行中", "待开始", "搁置"],
+          进行中: ["待验收", "待开始", "搁置"],
+          待验收: ["进行中", "已验收", "搁置"],
+        };
+        if (to !== old.status && !allowed[old.status]?.includes(to))
+          return fail("invalid_input", "状态转换无效，请检查任务状态");
+        if (to === "已验收" && (!a.accepted_by || !a.acceptance_note))
+          return fail("invalid_input", "验收需要验收人和依据");
+        if (a.doc) {
+          const collision = this.db.taskByDoc(old.projectId, a.doc);
+          if (collision && collision.id !== old.id)
+            return fail("conflict", "文档路径已登记");
+        }
+        const metrics = { ...old.metrics, ...a.metrics };
+        validateMetrics(metrics);
+        const assignee =
+          to === "待开始"
+            ? null
+            : old.status === "待开始" && to === "已接单"
+              ? a.actor
+              : other && a.takeover
+                ? a.actor
+                : old.assignee;
+        const t: RecordTask = {
+          ...old,
+          status: to,
+          assignee,
+          summary: a.summary ?? old.summary,
+          metrics,
+          acceptedBy: a.accepted_by ?? old.acceptedBy,
+          acceptanceNote: a.acceptance_note ?? old.acceptanceNote,
+          doc: a.doc ?? old.doc,
+          branch: a.branch ?? old.branch,
+        };
+        if (same(t, old)) return { task: old, changed: false };
+        t.updatedAt = now();
+        this.db.putTask(t);
+        event(
+          t,
+          a.actor,
+          other && a.takeover
+            ? "takeover"
+            : to !== old.status
+              ? "status"
+              : "update",
+          old.status,
+        );
+        return { task: t, changed: true };
+      }
+      if (name === "list_task_records") {
+        project(a.project_id);
+        const all = this.db
+          .tasks(a.project_id)
+          .filter(
+            (t) =>
+              (a.item_id ? t.itemId === a.item_id : true) &&
+              (a.status
+                ? t.status === a.status
+                : ["待开始", "已接单", "进行中", "待验收"].includes(t.status)),
+          );
+        const offset = a.cursor ? Number(a.cursor) : 0;
+        if (!Number.isSafeInteger(offset) || offset < 0)
+          return fail("invalid_input", "cursor 无效");
+        const slice = all.slice(offset, offset + this.limits.listPageSize);
+        return {
+          tasks: slice.map(({ id, title, status, assignee, updatedAt }) => ({
+            id,
+            title,
+            status,
+            assignee,
+            updatedAt,
+          })),
+          ...(offset + slice.length < all.length
+            ? { next_cursor: String(offset + slice.length) }
+            : {}),
+        };
+      }
+      const t = task(a.task_id);
+      const item = t.itemId ? this.db.item(t.itemId) : undefined;
+      const related = item
+        ? this.db.tasks(t.projectId).filter((x) => x.itemId === item.id)
+        : [];
+      const status = related.some((x) =>
+        ["已接单", "进行中", "待验收"].includes(x.status),
+      )
+        ? "进行中"
+        : related.some((x) => x.status === "待开始")
+          ? "待开始"
+          : related.length
+            ? "已完成"
+            : "待开始";
+      return {
+        task: t,
+        item: item ? { ...item, status } : null,
+        events: this.db.events(t.id),
+        fixed_by: this.db.tasks(t.projectId).filter((x) => x.fixes === t.id),
+      };
+    });
+  }
+}
