@@ -7,8 +7,34 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { outputs } from "../src/shared/task-records.js";
 
-// 从普通 MCP 登记数据，验证网页读取的项目归属和事件来自正式记录库。
-test("普通 MCP 记录在真实任务树中展示", async ({ page, baseURL }, testInfo) => {
+// 冷启动干净上下文直接访问 /records，验证 /api/bootstrap 响应完成后再发 tree，且无会话报错。
+test("冷启动直接打开任务记录无会话报错", async ({ page }) => {
+  const sequence: string[] = [];
+  page.on("response", (response) => {
+    const { pathname } = new URL(response.url());
+    if (pathname === "/api/bootstrap") sequence.push("bootstrap:done");
+  });
+  await page.route("**/api/bootstrap", async (route) => {
+    sequence.push("bootstrap:start");
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    await route.continue();
+  });
+  await page.route("**/api/task-records/tree", async (route) => {
+    sequence.push("tree:start");
+    await route.continue();
+  });
+  await page.goto("/records");
+  await expect(page.getByRole("button", { name: "添加项目" })).toBeEnabled();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(sequence.slice(0, 3)).toEqual([
+    "bootstrap:start",
+    "bootstrap:done",
+    "tree:start",
+  ]);
+});
+
+// 从普通 MCP 登记数据，验证项目 Tab、进度视图、杂项快记和详情来自正式记录库。
+test("普通 MCP 记录在进度视图中展示", async ({ page, baseURL }, testInfo) => {
   if (!baseURL) throw new Error("回归测试缺少服务地址");
   const suffix = testInfo.project.name;
   const projectName = `接入项目 ${suffix}`;
@@ -80,6 +106,7 @@ test("普通 MCP 记录在真实任务树中展示", async ({ page, baseURL }, t
       task_id: task.id,
       actor: "codex@mac",
       summary: "真实进度摘要",
+      metrics: { 覆盖率: "100%" },
     });
     await call("record_task", {
       ...recordInput,
@@ -141,47 +168,32 @@ test("普通 MCP 记录在真实任务树中展示", async ({ page, baseURL }, t
     });
     await nav.getByRole("link", { name: "任务记录", exact: true }).click();
     await expect(page).toHaveURL(/\/records$/);
-    const projects = page.locator(".records-tree > details");
-    await expect(projects.last().locator("summary").first()).toContainText(
-      "杂项",
-    );
-    const primary = projects.filter({
-      has: page.getByText(projectName, { exact: true }),
-    });
-    await primary.getByText(projectName, { exact: true }).click();
-    await expect(primary.getByText("feat01 · 已覆盖")).toBeVisible();
-    await expect(primary.getByText("feat02 · 未覆盖")).toBeVisible();
-    await expect(
-      primary.locator("details").filter({ hasText: "已归档事项" }),
-    ).not.toHaveAttribute("open", "");
-    await expect(
-      primary.getByRole("button", { name: /历史登记任务/ }),
-    ).toContainText("导入");
-    await expect(primary.getByText("直接归到其他项目")).toHaveCount(0);
-    const otherProject = projects.filter({
-      has: page.getByText(otherName, { exact: true }),
-    });
-    await otherProject.getByText(otherName, { exact: true }).click();
-    await expect(
-      otherProject.getByRole("button", { name: /直接归到其他项目/ }),
-    ).toBeVisible();
-    await projects.last().getByText("杂项", { exact: true }).click();
-    const quickRows = projects
-      .last()
-      .getByRole("button")
-      .filter({
-        hasText: new RegExp(`${quickTitle}|${oldQuickTitle}`),
-      });
-    await expect(quickRows).toHaveCount(2);
-    await expect(quickRows.first()).toContainText(quickTitle);
-    await expect(quickRows.first()).toContainText("临时调研材料");
-    await expect(quickRows.last()).toContainText(oldQuickTitle);
 
-    const taskRow = primary.getByRole("button", { name: /正式任务/ });
-    await expect(taskRow).toContainText("进行中 · 2 期 · feat01 · codex@mac");
+    const tabs = page.getByRole("tablist", { name: "项目" }).getByRole("tab");
+    await expect(tabs.last()).toContainText("杂项");
+    await tabs.filter({ hasText: projectName }).click();
+    await expect(
+      page.getByRole("button", { name: /feat01 · 进行中/ }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /feat02 · 未开始/ }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /已归档事项/ }),
+    ).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByText("直接归到其他项目")).toHaveCount(0);
+
+    const taskRow = page.getByRole("button", { name: /正式任务/ });
+    await expect(taskRow).toContainText("2 期");
+    await expect(taskRow).toContainText("feat01");
+    await expect(taskRow).toContainText("codex@mac");
+    await expect(taskRow).toContainText("进行中");
     await taskRow.click();
+
     const detail = page.getByRole("dialog", { name: "任务详情" });
     await expect(detail).toContainText(task.id);
+    await expect(detail).toContainText("覆盖率");
+    await expect(detail).toContainText("100%");
     await expect(
       detail.getByRole("link", { name: "docs/spec/tasks/live.md" }),
     ).toHaveAttribute(
@@ -189,11 +201,37 @@ test("普通 MCP 记录在真实任务树中展示", async ({ page, baseURL }, t
       `https://github.com/ktkid/records-smoke-${suffix}/blob/main/docs/spec/tasks/live.md`,
     );
     await expect(detail.locator(".records-timeline li")).toHaveCount(2);
+    await expect(detail.locator(".records-timeline li").first()).toContainText(
+      "新建",
+    );
     await expect(detail.locator(".records-timeline li").last()).toContainText(
       "真实进度摘要",
     );
     await page.keyboard.press("Escape");
     await expect(detail).toBeHidden();
+
+    // 历史导入任务的来源标记在详情页可见。
+    await page.getByRole("button", { name: /历史登记任务/ }).click();
+    await expect(detail).toContainText("历史导入");
+    await page.keyboard.press("Escape");
+
+    // 切换到另一个项目看到项目直属零散任务。
+    await tabs.filter({ hasText: otherName }).click();
+    await expect(
+      page.getByRole("button", { name: /直接归到其他项目/ }),
+    ).toBeVisible();
+
+    // 切换到杂项 Tab，按时间倒序展示快记且无补扫按钮。
+    await tabs.last().click();
+    await expect(page.getByRole("button", { name: /^补扫/ })).toHaveCount(0);
+    const quickRows = page.locator(".records-quick-row").filter({
+      hasText: new RegExp(`${quickTitle}|${oldQuickTitle}`),
+    });
+    await expect(quickRows).toHaveCount(2);
+    await expect(quickRows.first()).toContainText(quickTitle);
+    await expect(quickRows.first()).toContainText("快记摘要");
+    await expect(quickRows.first()).toContainText("临时调研材料");
+    await expect(quickRows.last()).toContainText(oldQuickTitle);
     await quickRows.first().click();
     await expect(
       detail.getByRole("heading", { name: quickTitle }),
@@ -205,6 +243,7 @@ test("普通 MCP 记录在真实任务树中展示", async ({ page, baseURL }, t
     expect(pageRecordRequests).toEqual([
       "GET /api/task-records/tree",
       `GET /api/task-records/tasks/${task.id}`,
+      expect.stringMatching(/^GET \/api\/task-records\/tasks\/T-/),
       `GET /api/task-records/tasks/${latestQuick.id}`,
     ]);
     await page.keyboard.press("Escape");
@@ -214,18 +253,148 @@ test("普通 MCP 记录在真实任务树中展示", async ({ page, baseURL }, t
   }
 });
 
-// 验证导航、任务树和详情使用新的只读接口，归档默认收起。
-test("任务记录树和详情", async ({ page }) => {
-  const task = {
-    id: "T-1",
-    title: "实现功能",
-    summary: "交付摘要",
-    status: "进行中",
+// 验证默认选中活跃项目、步骤漏斗筛选、搜索、搁置开关、Feat 高亮与详情交互。
+test("步骤漏斗筛选、搜索与 Feat 联动高亮", async ({ page }) => {
+  const reviewTask = {
+    id: "T-review",
+    title: "审批弹窗交互",
+    summary: "长摘要不在列表铺开",
+    status: "待验收",
     phase: 2,
     feats: ["feat01"],
     assignee: "codex@mac",
-    updatedAt: "2026-11-30T00:00:00Z",
+    updatedAt: "2026-11-30T08:00:00Z",
+    imported: false,
+    quick: false,
+    refs: [],
+  };
+  const doneTask = {
+    id: "T-done",
+    title: "模型配置底座",
+    summary: "已验收摘要",
+    status: "已验收",
+    phase: 1,
+    feats: ["feat02"],
+    assignee: null,
+    updatedAt: "2026-11-28T08:00:00Z",
     imported: true,
+    quick: false,
+    refs: [],
+  };
+  const shelvedTask = {
+    id: "T-shelved",
+    title: "废弃草案",
+    summary: "先不做",
+    status: "搁置",
+    phase: null,
+    feats: ["feat03"],
+    assignee: null,
+    updatedAt: "2026-11-25T08:00:00Z",
+    imported: false,
+    quick: false,
+    refs: [],
+  };
+  const directTask = {
+    id: "T-direct",
+    title: "独立巡检任务",
+    summary: "巡检",
+    status: "待开始",
+    phase: null,
+    feats: [],
+    assignee: null,
+    updatedAt: "2026-11-29T08:00:00Z",
+    imported: false,
+    quick: false,
+    refs: [],
+  };
+  const directQuick = {
+    id: "T-direct-quick",
+    title: "项目内快记",
+    summary: "顺手记一下",
+    status: "已完成",
+    phase: null,
+    feats: [],
+    assignee: null,
+    updatedAt: "2026-11-28T08:00:00Z",
+    imported: false,
+    quick: true,
+    refs: ["https://github.com/KtKID/demo"],
+  };
+  const directShelved = {
+    id: "T-direct-shelved",
+    title: "搁置零散项",
+    summary: "暂缓",
+    status: "搁置",
+    phase: null,
+    feats: [],
+    assignee: null,
+    updatedAt: "2026-11-24T08:00:00Z",
+    imported: false,
+    quick: false,
+    refs: [],
+  };
+  const todoTask1 = {
+    id: "T-todo-1",
+    title: "待办甲",
+    summary: "待开始",
+    status: "待开始",
+    phase: 2,
+    feats: ["feat01"],
+    assignee: null,
+    updatedAt: "2026-11-29T09:00:00Z",
+    imported: false,
+    quick: false,
+    refs: [],
+  };
+  const todoTask2 = {
+    id: "T-todo-2",
+    title: "待办乙",
+    summary: "待开始",
+    status: "待开始",
+    phase: 2,
+    feats: [],
+    assignee: null,
+    updatedAt: "2026-11-28T09:00:00Z",
+    imported: false,
+    quick: false,
+    refs: [],
+  };
+  const partialDoneTask = {
+    id: "T-partial",
+    title: "一期已验收任务",
+    summary: "一期完成",
+    status: "已验收",
+    phase: 1,
+    feats: ["feat01"],
+    assignee: null,
+    updatedAt: "2026-11-27T08:00:00Z",
+    imported: false,
+    quick: false,
+    refs: [],
+  };
+  const archivedTask = {
+    id: "T-arch",
+    title: "历史归档任务",
+    summary: "已归档",
+    status: "已验收",
+    phase: 1,
+    feats: [],
+    assignee: null,
+    updatedAt: "2026-11-20T08:00:00Z",
+    imported: false,
+    quick: false,
+    refs: [],
+  };
+  const shelvedOnlyTask = {
+    id: "T-shelved-only",
+    title: "整项搁置任务",
+    summary: "取消",
+    status: "搁置",
+    phase: null,
+    feats: [],
+    assignee: null,
+    updatedAt: "2026-11-21T08:00:00Z",
+    imported: false,
     quick: false,
     refs: [],
   };
@@ -233,6 +402,7 @@ test("任务记录树和详情", async ({ page }) => {
     r.fulfill({
       json: {
         projects: [
+          { id: "P-empty", name: "空项目", items: [], tasks: [] },
           {
             id: "P-1",
             name: "项目甲",
@@ -240,11 +410,35 @@ test("任务记录树和详情", async ({ page }) => {
             items: [
               {
                 id: "I-1",
-                title: "事项甲",
+                title: "核心流程事项",
+                archived: false,
+                features: ["feat01", "feat02", "feat03", "feat04"],
+                coveredFeatures: ["feat01", "feat02", "feat03"],
+                tasks: [reviewTask, doneTask, shelvedTask],
+              },
+              {
+                id: "I-todo",
+                title: "待开工事项",
+                archived: false,
+                features: ["feat01"],
+                coveredFeatures: ["feat01"],
+                tasks: [todoTask1, todoTask2],
+              },
+              {
+                id: "I-partial",
+                title: "分期事项",
                 archived: false,
                 features: ["feat01", "feat02"],
                 coveredFeatures: ["feat01"],
-                tasks: [task],
+                tasks: [partialDoneTask],
+              },
+              {
+                id: "I-shelved",
+                title: "全搁置事项",
+                archived: false,
+                features: [],
+                coveredFeatures: [],
+                tasks: [shelvedOnlyTask],
               },
               {
                 id: "I-2",
@@ -252,63 +446,227 @@ test("任务记录树和详情", async ({ page }) => {
                 archived: true,
                 features: [],
                 coveredFeatures: [],
-                tasks: [],
+                tasks: [archivedTask],
               },
             ],
-            tasks: [],
+            tasks: [directTask, directQuick, directShelved],
           },
           { id: "P-misc", name: "杂项", items: [], tasks: [] },
         ],
       },
     }),
   );
-  await page.route("**/api/task-records/tasks/T-1", (r) =>
-    r.fulfill({
+  await page.route("**/api/task-records/tasks/*", (r) => {
+    const taskId = r.request().url().split("/").pop() ?? "T-review";
+    const base =
+      [
+        reviewTask,
+        doneTask,
+        shelvedTask,
+        directTask,
+        directQuick,
+        directShelved,
+        archivedTask,
+      ].find((t) => t.id === taskId) ?? reviewTask;
+    return r.fulfill({
       json: {
         task: {
-          ...task,
+          ...base,
           projectId: "P-1",
-          itemId: "I-1",
+          itemId: base.id.startsWith("T-direct") ? null : "I-1",
           type: "开发",
-          fixes: null,
-          doc: "docs/spec/a.md",
+          fixes: base.id === "T-review" ? "T-done" : null,
+          doc: base.quick ? null : "docs/spec/a.md",
           branch: "main",
-          metrics: {},
-          acceptedBy: null,
-          acceptanceNote: null,
-          createdAt: task.updatedAt,
+          metrics: base.id === "T-review" ? { 测试通过: "18/18" } : {},
+          acceptedBy: base.id === "T-review" ? "用户" : null,
+          acceptanceNote: base.id === "T-review" ? "界面清晰通过" : null,
+          createdAt: base.updatedAt,
         },
         item: null,
         events: [
           {
             seq: 1,
-            at: task.updatedAt,
+            at: base.updatedAt,
             actor: "codex@mac",
-            kind: "create",
-            from: null,
-            to: "进行中",
-            summary: "创建记录",
+            kind: base.id === "T-review" ? "takeover" : "status",
+            from: "进行中",
+            to: base.status,
+            summary: base.id === "T-review" ? "接手并交付待验收" : "状态更新",
           },
         ],
-        fixed_by: [],
+        fixed_by:
+          base.id === "T-review"
+            ? [
+                {
+                  ...doneTask,
+                  projectId: "P-1",
+                  itemId: "I-1",
+                  type: "修复",
+                  fixes: "T-review",
+                  doc: "docs/spec/fix.md",
+                  branch: null,
+                  metrics: {},
+                  acceptedBy: null,
+                  acceptanceNote: null,
+                  createdAt: doneTask.updatedAt,
+                },
+              ]
+            : [],
       },
-    }),
+    });
+  });
+  await page.goto("/records");
+
+  // 自动选中活跃项目「项目甲」，核对顶部概览汇总、步骤漏斗计数、各事项徽标与默认收起状态。
+  await expect(page.getByRole("tab", { name: /项目甲/ })).toHaveAttribute(
+    "aria-selected",
+    "true",
   );
-  await page.goto("/");
-  await page
-    .getByRole("navigation", { name: "工作空间页面" })
-    .getByRole("link", { name: "任务记录" })
-    .click();
-  await expect(page).toHaveURL(/\/records$/);
-  await page.getByText("项目甲", { exact: true }).click();
-  await expect(page.getByText("feat01 · 已覆盖")).toBeVisible();
-  await expect(page.getByText("feat02 · 未覆盖")).toBeVisible();
-  await expect(
-    page.getByText("归档事项").locator("..").locator(".."),
-  ).not.toHaveAttribute("open", "");
-  await page.getByRole("button", { name: /实现功能/ }).click();
+  const overview = page.getByRole("region", { name: "项目进度概览" });
+  await expect(overview).toContainText("4 / 8 活跃任务已验收");
+  await expect(overview.getByRole("button", { name: /^全部/ })).toHaveText(
+    "全部 11",
+  );
+  await expect(overview.getByRole("button", { name: /^待开始/ })).toHaveText(
+    "待开始 3",
+  );
+  await expect(overview.getByRole("button", { name: /^进行中/ })).toHaveText(
+    "进行中 0",
+  );
+  await expect(overview.getByRole("button", { name: /^待验收/ })).toHaveText(
+    "待验收 1",
+  );
+  await expect(overview.getByRole("button", { name: /^已验收/ })).toHaveText(
+    "已验收 4",
+  );
+  await expect(overview.getByRole("button", { name: /^已搁置/ })).toHaveText(
+    "已搁置 3",
+  );
+  await expect(page.getByRole("button", { name: /分期事项/ })).toContainText(
+    "1/2 feat 已验收",
+  );
+  await expect(page.getByRole("button", { name: /待开工事项/ })).toContainText(
+    "2 待开始",
+  );
+  await expect(page.getByRole("button", { name: /全搁置事项/ })).toContainText(
+    "已搁置",
+  );
+  await expect(page.getByText("废弃草案")).toBeHidden();
+
+  // 折叠再展开「核心流程事项」，并展开和点开其内部搁置任务。
+  const coreToggle = page.getByRole("button", { name: /核心流程事项/ });
+  await coreToggle.click();
+  await expect(coreToggle).toHaveAttribute("aria-expanded", "false");
+  await coreToggle.click();
+  await expect(coreToggle).toHaveAttribute("aria-expanded", "true");
+
+  const coreFold = page
+    .locator(".records-item-card")
+    .filter({ hasText: "核心流程事项" })
+    .getByRole("button", { name: /已收起 1 条已搁置任务/ });
+  await coreFold.click();
+  await expect(page.getByRole("button", { name: /废弃草案/ })).toBeVisible();
+  await page.getByRole("button", { name: /废弃草案/ }).click();
   const detail = page.getByRole("dialog", { name: "任务详情" });
-  await expect(detail).toContainText("创建记录");
+  await expect(detail).toContainText("变更状态");
+  await detail.getByRole("button", { name: "关闭任务详情" }).click();
+
+  // 零散任务：点开直属普通任务、直属快记，并展开点开直属搁置任务。
+  await page.getByRole("button", { name: /独立巡检任务/ }).click();
+  await expect(
+    detail.getByRole("heading", { name: "独立巡检任务" }),
+  ).toBeVisible();
+  await detail.getByRole("button", { name: "关闭任务详情" }).click();
+  await page.getByRole("button", { name: /项目内快记/ }).click();
+  await expect(
+    detail.getByRole("heading", { name: "项目内快记" }),
+  ).toBeVisible();
+  await detail.getByRole("button", { name: "关闭任务详情" }).click();
+  const directSection = page.getByRole("region", { name: "零散任务" });
+  await directSection
+    .getByRole("button", { name: /已收起 1 条已搁置任务/ })
+    .click();
+  await directSection.getByRole("button", { name: /搁置零散项/ }).click();
+  await expect(
+    detail.getByRole("heading", { name: "搁置零散项" }),
+  ).toBeVisible();
+  await detail.getByRole("button", { name: "关闭任务详情" }).click();
+
+  // 归档事项默认收起，手动展开后可点开归档任务。
+  const archToggle = page.getByRole("button", { name: /归档事项/ });
+  await expect(archToggle).toHaveAttribute("aria-expanded", "false");
+  await archToggle.click();
+  await page.getByRole("button", { name: /历史归档任务/ }).click();
+  await expect(
+    detail.getByRole("heading", { name: "历史归档任务" }),
+  ).toBeVisible();
+  await detail.getByRole("button", { name: "关闭任务详情" }).click();
+
+  // 点击 Feat 胶囊高亮对应任务，再次点击取消高亮。
+  const featBtn = page.getByRole("button", { name: /feat01 · 待验收/ });
+  await featBtn.click();
+  await expect(featBtn).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    page.getByRole("button", { name: /审批弹窗交互/ }),
+  ).toHaveAttribute("data-feat-match", "true");
+  await expect(
+    page.getByRole("button", { name: /模型配置底座/ }),
+  ).toHaveAttribute("data-feat-match", "false");
+  await featBtn.click();
+  await expect(featBtn).toHaveAttribute("aria-pressed", "false");
+
+  // 点击顶部步骤漏斗「待验收」只显示待验收任务。
+  await page.getByRole("button", { name: /^待验收/ }).click();
+  await expect(
+    page.getByRole("button", { name: /审批弹窗交互/ }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: /模型配置底座/ })).toHaveCount(
+    0,
+  );
+  await expect(page.getByRole("button", { name: /独立巡检任务/ })).toHaveCount(
+    0,
+  );
+
+  // 点击「已搁置」直接展示搁置任务。
+  await page.getByRole("button", { name: /^已搁置/ }).click();
+  await expect(page.getByRole("button", { name: /废弃草案/ })).toBeVisible();
+
+  // 切回「全部」并按关键词搜索，再测试无匹配空状态。
+  await page.getByRole("button", { name: /^全部/ }).click();
+  const search = page.getByLabel("搜索事项、feat 或任务");
+  await search.fill("独立巡检");
+  await expect(
+    page.getByRole("button", { name: /独立巡检任务/ }),
+  ).toBeVisible();
+  await expect(page.getByText("核心流程事项")).toHaveCount(0);
+  await search.fill("不存在的关键词xyz");
+  await expect(page.getByText("当前筛选下暂无记录")).toBeVisible();
+  await search.fill("");
+
+  // 切换「收起已搁置」复选框，确认搁置任务直接展示。
+  await page.getByLabel("收起已搁置").uncheck();
+  await expect(page.getByRole("button", { name: /废弃草案/ })).toBeVisible();
+
+  // 回归检查：步骤轨未到达圆点不能撞到全局 .empty 样式被拉长。
+  const dotBox = await page
+    .locator(".records-step-dot.step-empty")
+    .first()
+    .boundingBox();
+  expect(dotBox?.height ?? 999).toBeLessThanOrEqual(16);
+
+  // 确认列表行不铺开长摘要且不显示历史导入标记；打开任务详情后再核对 4 步进度条、完整摘要、指标、验收、关联修复与中文事件。
+  await expect(page.getByText("长摘要不在列表铺开")).toHaveCount(0);
+  await expect(page.getByText("历史导入")).toHaveCount(0);
+  await page.getByRole("button", { name: /审批弹窗交互/ }).click();
+  const detailSteps = detail.getByRole("list", { name: "任务进度步骤" });
+  await expect(detailSteps.locator("li")).toHaveCount(4);
+  await expect(detailSteps.locator("li.step-current")).toHaveText("待验收");
+  await expect(detail).toContainText("长摘要不在列表铺开");
+  await expect(detail).toContainText("接手任务");
+  await expect(detail).toContainText("18/18");
+  await expect(detail).toContainText("界面清晰通过");
+  await expect(detail).toContainText("模型配置底座");
   await expect(
     detail.getByRole("link", { name: "docs/spec/a.md" }),
   ).toHaveAttribute(
@@ -321,16 +679,20 @@ test("任务记录树和详情", async ({ page }) => {
     ),
   ).toBeTruthy();
   await detail.getByRole("button", { name: "关闭任务详情" }).click();
-  await page.route("**/api/task-records/tasks/T-1", (route) =>
+
+  // 详情接口报错时正常显示错误。
+  await page.route("**/api/task-records/tasks/T-review", (route) =>
     route.fulfill({ status: 404, json: { error: "任务不存在，请检查编号" } }),
   );
-  await page.getByRole("button", { name: /实现功能/ }).click();
+  await page.getByRole("button", { name: /审批弹窗交互/ }).click();
   await expect(detail.getByRole("alert")).toContainText(
     "任务不存在，请检查编号",
   );
+  // 点击弹窗遮罩关闭。
+  await detail.click({ position: { x: 2, y: 2 } });
 });
 
-// 选择器取消和导入失败保留树；成功回执显示新增、已有数量并重新读取。
+// 选择器取消和导入失败保留视图；成功回执显示新增、已有数量并重新读取。
 test("添加项目与补扫反馈", async ({ page }) => {
   let reads = 0;
   await page.route("**/api/task-records/tree", (r) => {
@@ -372,7 +734,7 @@ test("添加项目与补扫反馈", async ({ page }) => {
   await rescan.getByLabel("项目目录").fill("/wrong");
   await rescan.getByRole("button", { name: "开始补扫" }).click();
   await expect(page.getByRole("alert")).toContainText("项目不匹配");
-  await expect(page.getByText("项目甲", { exact: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /项目甲/ })).toBeVisible();
   expect(reads).toBe(2);
   await rescan.getByRole("button", { name: "取消", exact: true }).click();
   await expect(rescan).toBeHidden();
@@ -392,7 +754,7 @@ test("任务树读取失败时反馈错误", async ({ page }) => {
   );
   await page.goto("/records");
   await expect(page.getByRole("alert")).toHaveText("读取任务记录失败");
-  await expect(page.getByRole("button", { name: "添加项目" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "添加项目" })).toBeEnabled();
 });
 
 // 通过真实网页入口导入同一 Git 样本，核对补扫保留已验收状态和来源。

@@ -1,0 +1,42 @@
+{
+  "base": "76401503774960630615511de0a2f8d5da30ef00",
+  "formats": [
+    "lcov"
+  ],
+  "total": 263,
+  "covered": 263,
+  "percent": 100.0,
+  "files": {
+    "src/web/project-records.tsx": {
+      "changed_exec": 95,
+      "covered": 95,
+      "uncovered": ""
+    },
+    "src/web/task-records-view.ts": {
+      "changed_exec": 168,
+      "covered": 168,
+      "uncovered": ""
+    }
+  },
+  "not_in_report": {},
+  "exclusions": [],
+  "code_state": {
+    "src/web/project-records.tsx": "9bb674ed5364e5cb85065dc2f079095aff1cb4a3",
+    "src/web/task-records-view.ts": "c831f94ad545bf8a4789f5fb02e9f77f275f1e9e",
+    "tests/project-records-ui.spec.ts": "d49c9836e57f31f501471afad1ba8d126956e390",
+    "tests/task-records-view.test.ts": "c494849247c565f7bf8bbe4961fbf4d7abee1ac6"
+  },
+  "reports": [
+    "reports/task-records/20261130/qdev-progress-cov/web.lcov"
+  ],
+  "runs": [
+    {
+      "cmd": "cd '/Volumes/machub_app/proj/x-mingting/var/qdev-progress-runtime' && PLAYWRIGHT_CHROMIUM_EXECUTABLE='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' npm test",
+      "exit": 0,
+      "log": "docs/spec/task-records/tasks/task-records-progress-view-evidence/test-run-1.log"
+    }
+  ],
+  "finished_at": 1796025720.818039,
+  "tests_ok": true,
+  "ok": true
+}
