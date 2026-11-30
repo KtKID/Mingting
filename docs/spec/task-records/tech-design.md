@@ -272,3 +272,48 @@ records:
 - 现有代码：`Store`（`src/server/storage/store.ts`，同一个 SQLite 文件、`transaction`、`onChange`）；MCP 注册（`src/server/transport/mcp.ts` 的 `mcpRouter`，`src/server/records/transport.ts`）；配置（`src/server/config.ts`，`config.yaml`）；测试（`tests/project-records.test.ts` 用 MCP 客户端调用测试服务）。
 - 原型：`scripts/record-import/normalize-remote.mjs` 的规整规则和用例，直接移植到 `remote.ts`。
 - 本轮没有需要用户拍板的新取舍。D08 在 1 期信任 actor 入参，是 spec 「3 期才做令牌」的直接结果。
+
+## 二期 · 历史导入与 Web 任务树
+
+以二期 feat06–feat07 和 2026-11-30 确认的导航为范围。沿用 `/records`，侧栏名称改成「任务记录」。目录选择复用现有本机入口，树和时间线由新记录服务提供。旧项目记录接口保留兼容，旧看板 UI 由本次任务树替换，执行和跨设备能力依据原边界。
+
+| 编号 | 场景 / 约束 | 设计 |
+|---|---|---|
+| D15 导入计划 | feat06 场景1、2；C2–C4、C6 | 正式扫描器在 `.agents/skills/x-mingting-tools/scripts/record-import/scan.ts`，迁入已验证的扫描、状态和 feat 提取规则。TypeScript，无 DB 或外部依赖。调用方先拿 `resolve_project` 的 limits，按字符和数量上限整理字段。以 Git 根为边界，只读 `docs/spec` 和用于状态映射的覆盖率证据。跳过逃逸根目录的链接，向用户报告相对路径与原因。Web 和 CLI 使用同一模块。Web 可通过受信本机 `records.importerPath` 配置模块位置，默认用仓库内 skill，路径基于项目根解析，工具 limits 仍只返回数值。CLI 以 `node …/record-import/import.ts <项目目录> [--url <MCP 地址>]` 调用普通 MCP，技能补 F9。正式版验证后删除原型运行入口和独立 DB。 |
+| D16 批量写入 | feat06 场景1、2；C1–C3、C5、C6 | `import_records` 接收 `{ project_id, plan: { items, tasks } }`，用共享 Zod 校验。按项目和规范相对文档路径查找，先事项后任务。已有记录整条跳过，即使状态、归属、摘要或功能编号发生变化。新任务保存映射状态和导入标记，已验收记录验收人为「历史导入」，新增一条 create 事件。一次写事务，非法行、缺失或跨项目关联导致整批回滚。回执返回事项和任务的 `created`、`existing` 数量和逐行文档路径、编号、结果。禁止修改执行表或触发其通知。 |
+| D17 树的记录契约 | feat07 场景2；C2、C5 | 在原 JSON 实体增量保存 `item.features?: string[]`、`item.archived?: boolean`、`task.imported?: boolean`，缺省视为空/false，无旧库改写。正常事项的功能表来自 Agent 在 `record_item` / `update_item` 送来的明确编号清单，F1/F2 在读取 spec 时同步；导入采用原型提取。归档由 `update_item` 的 `archived` 控制，加新任务时恢复该事项，补扫跳过的旧任务不会恢复归档。事项功能覆盖按所有下属任务的 feat 并集求交。快记直属项目，按更新时间倒序，杂项固定最后。 |
+| D18 Web 入口与读取 | feat07 场景1、2；C1、C2、C5、C6 | 复用 `/records` 和 `page-nav.tsx` 原位置，名称「任务记录」。页面从 Browser API `GET /api/task-records/tree` 读轻量树；点任务时调用 `GET /api/task-records/tasks/:id`，复用同一 get 详情和追加事件。浏览器只拿标识、显示字段、相对路径和规整的 GitHub 仓库名，避免返回原 remote 与本机绝对路径。GitHub 文档链接使用记录分支或 HEAD，路径按段编码。页面使用已有会话校验，任务状态继续通过 Agent MCP 维护。 |
+| D19 本机导入按钮 | feat06 场景1、2、feat07 场景1；C1–C4、C6 | 「添加项目」和「补扫」都复用现有目录选择，保留手填路径作为系统选择不可用时的入口。浏览器用现有会话及 CSRF 调 `POST /api/task-records/import`，入参 `{ projectRoot, projectId? }`。服务端先定位 Git 根并读取原始 remote，补扫时把所选仓库归一身份与目标项目核对，错项目时保持两边记录。Web 调用同一扫描器和 `import_records` 写入处理器；CLI 经普通 MCP 调同一处理器。取消或失败显示反馈并保留上次树，只有成功回执才重读树。默认浏览页面只查询记录，无后台扫描。 |
+
+### 二期公开契约
+
+`scan.ts` 导出 `scanProject(root, limits)`，返回 `{ items, tasks, warnings: string[] }`；并导出 `readGitRemote(root): string | null`。limits 使用 `resolve_project` 的数值字段。浏览器与 CLI 各自从正常入口解析 Git 根。
+
+`import_records` 的 item 行使用 `{ doc, title, summary, features? }`。task 行使用 `{ doc, itemDoc?, title, summary, type, phase?, feats?, status, createdAt?, metrics? }`，归属仅靠本项目里的事项相对路径，省略则项目直属。缺省期次为 null，可接受空功能列表。导入工具只接收历史任务状态；快记「已完成」由一期快记入口独占。CLI 扫描 warnings 留在调用端回执，导入工具只校验和写入。
+
+`GET /api/task-records/tree` 返回 `{ projects: [{ id, name, githubRepo?, items: [{ id, title, archived, features, coveredFeatures, tasks }], tasks }] }`。树中的 task 至少含 `id, title, summary, status, phase, feats, assignee, updatedAt, imported, quick, refs`，相对路径与事件从详情回读。详情沿用 `get_task_record` 的共享 schema。Web 导入回执包含 `projectId, issues?, items, tasks, warnings`，其中 `items`、`tasks` 与 MCP 批量回执一致，成功后通过 `projectId` 聚焦。错误沿用浏览器 API 错误格式，MCP 错误沿用一期结构。
+
+```mermaid
+sequenceDiagram
+  actor U as 用户
+  participant W as /records
+  participant A as 本机导入入口
+  participant S as 任务记录服务
+  U->>W: 添加项目或补扫
+  W->>A: 提交目录和目标项目
+  A->>S: 核对项目身份和读取限额
+  A->>A: 只读扫描文档
+  A->>S: import_records 写入缺失记录
+  S-->>A: 新增与已有的回执
+  A-->>W: 结果与扫描提示
+  W->>S: 重新读取任务树
+```
+
+### 二期验收
+
+| 用例 | 准备与操作 | 通过判据 | 层级与状态 |
+|---|---|---|---|
+| T21 **Smoke** · 新项目导入（feat06 场景1；D15、D16；C1、C2、C3、C5、C6） | 临时 Git 项目放 Spec、已验收和进行中 checklist，多种格式或无效编号复用原扫描夹具；从正式 skill 脚本连接本机普通 MCP 执行，向只读工具核对。 | 状态、关联、编号和标题正确。导入有且只有一条创建事件，配置的实际 N 与 N+1 生效。文档和执行表不变，MCP 回执、库和日志不含凭据，扫描不读取越界文件。 | CLI + 普通 MCP 集成，待实现 |
+| T22 · 补缺、竞争及整批回滚（feat06 场景2；D16；C1、C3、C5） | 先登记活跃任务，再修改它的源文档，添加一个新任务；并行提交两份计划；提交一份带非法路径或无归属事项的混合计划。 | 新任务只创建一次，旧任务及事件逐条保持原值，错误计划无部分写入，项目不串。 | 普通 MCP 集成，待实现 |
+| T23 **Smoke** · 新导航、树与事件（feat07 场景1、feat07 场景2；D17、D18；C2、C5、C6） | 通过普通 MCP 写入两个项目、一个事项、带 feat 的任务、直属任务、已归档事项、导入任务及快记。由真实浏览器从侧栏点击，逐项展开。 | 单一「任务记录」入口在原位且保持 `/records`；跨项目边界清楚。节点展示预定字段，功能覆盖、归档及杂项顺序正确，详情展示真实事件和文档链接。网页读取不会触发扫描或读取文档正文。窄屏可导航和展开。 | 浏览器 E2E，待实现 |
+| T24 · 网页添加、补扫与失败（feat06 场景1、feat06 场景2、feat07 场景1；D15、D19；C1、C2、C3、C4、C6） | 真实浏览器点击添加，选择/填写临时仓库；修改已有文档并新增任务，补扫；再选择另一个 Git 仓库和不可读/无效路径。 | 页面回执显示数量并刷新成功树，补扫只补缺，错误反馈后原树保持。路径仅用于扫描，受当前浏览器会话约束，阶段操作无文档、旧库和执行副作用。 | 浏览器 E2E + Browser API 集成，待实现 |
