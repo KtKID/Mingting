@@ -288,7 +288,7 @@ x-mingting-tools 里要为各任务类型列出**推荐指标清单**（不强�
 **1 期：**
 1. 用户确认 spec 后 → `record_item{P-3c1, "投石车单位", doc: spec.md}` → `I-7f3a`，写到 spec 底部。
 2. 拆出两个任务 → `record_task{item: I-7f3a, phase: 1, feats: [feat01], doc: tasks/model/dev-checklist.md}` → `T-01`；同样得到 `T-02`。写到 spec 底部表格和各自的 checklist 底部。
-3. 同一个 session 马上自己做 T-01，所以 T-01 登记时带了 `assignee: claude-code@mac`，直接是进行中。T-02 留给别的 session：那边用户说"做 T-02"→ 走 F4 → 待开始 → 已接单 → 进行中。
+3. 同一个 session 马上自己做 T-01，所以 T-01 登记时带了 `assignee: codex@mac`，直接是进行中。T-02 留给别的 session：那边用户说"做 T-02"→ 走 F4 → 待开始 → 已接单 → 进行中。
 4. 进行中 → 待验收（摘要："三机位渲染已和效果图并排"，metrics：`面数 3200, 贴图 2, tokens…`）。
 5. 用户在 session 里确认 → 已验收（accepted_by: 用户）。T-01、T-02 都验收后，事项推导为已完成。
 

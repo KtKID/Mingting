@@ -1,7 +1,7 @@
 # 任务记录：agent 把各项目的任务登记到明庭，任何设备都能查到进度
 
 > spec：task-records
-> 主要入口：src/server/records/、src/shared/task-records.ts、src/server/storage/store.ts、x-mingting-tools skill
+> 主要入口：src/server/task-records/、src/shared/task-records.ts、src/server/storage/store.ts、x-mingting-tools skill
 > 状态：开发中
 > 最近更新：2026-11-29
 
@@ -13,7 +13,7 @@
 - 分期：1 期 feat01–feat05；2 期 feat06–feat07；3 期 feat08。
 - 验证证据：
   - MCP 记录工具的集成测试；
-  - 一个真实的 Claude Code 会话接入明庭，按 x-mingting-tools 依次走完登记事项、登记任务、接单、交付、验收和一次快记，再用只读查询核对记录和文档底部的 id。
+  - 一个真实的 Codex 会话接入明庭，按 x-mingting-tools 依次走完登记事项、登记任务、接单、交付、验收和一次快记，再用只读查询核对记录和文档底部的 id。
   - 自动化回归、接口探测和端到端验收的结果分开记录。
 - 完成条件：
   - 集成测试全部通过；
@@ -117,8 +117,8 @@ spec 定下来后登记成一个事项，拆出的任务逐个登记；id 写在
 场景2: 发现别人正在做
 依据与价值：用户 2026-11-29「agent 如果准备接单的时候发现有人在做，直接问用户就行」；竞争交给用户裁决，工具层不做抢单逻辑。
 - GIVEN T-03 由 `codex@linux` 接单，状态是「进行中」
-- WHEN 另一个 agent（`claude-code@mac`）不带 takeover，把 T-03 改成已接单或进行中
-- THEN 明庭返回 conflict，附上当前执行者、开始时间和摘要，记录不变；agent 把这些信息告诉用户，问要不要接手。用户同意后，agent 带 `takeover: true` 再调一次，执行者换成 `claude-code@mac`，并追加一条「接手」事件
+- WHEN 另一个 agent（`codex@mac`）不带 takeover，把 T-03 改成已接单或进行中
+- THEN 明庭返回 conflict，附上当前执行者、开始时间和摘要，记录不变；agent 把这些信息告诉用户，问要不要接手。用户同意后，agent 带 `takeover: true` 再调一次，执行者换成 `codex@mac`，并追加一条「接手」事件
 
 场景3: 由执行者以外的 agent 记验收
 依据与价值：用户 2026-11-29 认可跨设备验收流程；B 设备做完，用户回到 A 设备确认时也能记上验收。

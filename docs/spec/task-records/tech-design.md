@@ -79,7 +79,7 @@ sequenceDiagram
 
 ## 验证状态与交接
 
-- Smoke：T1（集成测试，覆盖 feat01–05 主路径）、T2（真实 Claude Code 会话端到端）。两条都是待实现验证。
+- Smoke：T1（集成测试，覆盖 feat01–05 主路径）、T2（真实 Codex 会话端到端）。两条都是待实现验证。
 - 自动化回归（T1、T3–T9、T11–T20）、接口探测（T1 内的 MCP 调用记录）和端到端验收（T2、T10）分开记录，结论只覆盖已经验证过的入口（仓库 AGENTS.md）。
 - 交接给 x-req 时建议拆成：①协议、配置与存储（D02、D03、D06、D09）；②service 与 MCP 工具（D01、D04、D05、D07、D08、D10–D12）；③x-mingting-tools 更新（D13、D14）；④真实会话验收（T2、T10）。① 是 ② 的前置；③ 可以和 ② 并行，但要等 ② 的工具名和出入参定下来。
 - 阻塞：没有。skill 改动需要用户在卡片上保存后才对真实会话生效，T2 要排在这之后。
@@ -217,7 +217,7 @@ records:
 | 用例、依据及目的 | 准备数据与操作 | 通过条件 | 测试层级、执行入口及状态 |
 |---|---|---|---|
 | T1 **Smoke** · 记录工具主路径（feat01–05；D02–D06、D10、D11） | 起一个测试用的明庭服务（同 `tests/project-records.test.ts` 的做法），MCP 客户端依次调用：`resolve_project`(https 地址) → `record_item` → `record_task`×2（一个带 assignee）→ T-a 依次改到已接单、进行中、待验收、已验收 → `list_task_records` → `get_task_record` → `quick_record` | 每一步的返回都符合 A.1、A.2；T-b 带 assignee，创建后就是进行中；T-a 有 5 条事件，最后状态已验收、验收人「用户」；list 只返回未完成的 T-b；快记记在 P-misc 下、状态已完成；执行任务相关表的行数前后相等 | 集成，`node --import tsx --test tests/task-records.test.ts`；待实现验证 |
-| T2 **Smoke** · 真实会话端到端（feat01 场景1，feat02 场景1–2，feat03 场景1，feat04 场景2，feat05 场景1；D13、D14） | 本机启动明庭；一个带 origin 的临时 git 仓库，里面一份 spec 和一个 checklist；保存了新版 x-mingting-tools 的 Claude Code 会话，用户依次说："确认这份 spec""拆成任务并开始做 task-a""做完了""可以了""克隆 KtKID/x-dev-pipeline 看看是干什么的" | `.mingting` 存在且不出现在 `git status`；spec 底部有事项 id 和任务表，checklist 底部有一行任务 id；用 `get_task_record` 查到 5 种状态依次出现；快记任务存在，refs 是仓库地址；记录、事件和文档底部的 id 三方一致 | 端到端，人工按步骤执行，证据存进 task 的 `evidence/`；待实现验证 |
+| T2 **Smoke** · 真实会话端到端（feat01 场景1，feat02 场景1–2，feat03 场景1，feat04 场景2，feat05 场景1；D13、D14） | 本机启动明庭；一个带 origin 的临时 git 仓库，里面一份 spec 和一个 checklist；保存了新版 x-mingting-tools 的 Codex 会话，用户依次说："确认这份 spec""拆成任务并开始做 task-a""做完了""可以了""克隆 KtKID/x-dev-pipeline 看看是干什么的" | `.mingting` 存在且不出现在 `git status`；spec 底部有事项 id 和任务表，checklist 底部有一行任务 id；用 `get_task_record` 查到 5 种状态依次出现；快记任务存在，refs 是仓库地址；记录、事件和文档底部的 id 三方一致 | 端到端，人工按步骤执行，证据存进 task 的 `evidence/`；待实现验证 |
 | T3 地址规整与凭据（feat01 场景2、3；C6；D07） | 用方案第 6 节的 5 种写法，加一个 fork 地址，各调一次 `resolve_project`；另外直接测 `remote.ts` | 5 种写法得到同一个 project id，fork 得到新 id；导出整个数据库、抓服务日志，都检索不到 `token`；错误信息里没有原始地址 | 单元 + 集成；待实现验证 |
 | T4 上限来自配置（feat01 场景4；C3；D06） | 用 `summaryMaxChars: 300` 的配置启动 | `resolve_project` 返回的上限是 300；301 字被拒、300 字通过；在 `src/server/task-records` 里检索不到 500、300 这类字面量 | 集成 + 静态检索；待实现验证 |
 | T5 登记字段（feat02 场景1–2；D02、D03） | `record_item` 后 `record_task`，带 phase、feats、fixes、branch | 读回的字段和传入的一致；不带 assignee 时是待开始；`item_id` 不存在时返回 `not_found` | 集成；待实现验证 |
