@@ -1,0 +1,99 @@
+{
+  "base": "1a28036606c385c71980433b1485409e30020163",
+  "formats": [
+    "lcov",
+    "lcov",
+    "lcov",
+    "lcov"
+  ],
+  "total": 1400,
+  "covered": 1400,
+  "percent": 100.0,
+  "files": {
+    ".agents/skills/x-mingting-tools/scripts/record-import/import.ts": {
+      "changed_exec": 73,
+      "covered": 73,
+      "uncovered": ""
+    },
+    ".agents/skills/x-mingting-tools/scripts/record-import/scan.ts": {
+      "changed_exec": 878,
+      "covered": 878,
+      "uncovered": ""
+    },
+    "src/server/config.ts": {
+      "changed_exec": 4,
+      "covered": 4,
+      "uncovered": ""
+    },
+    "src/server/storage/task-records-store.ts": {
+      "changed_exec": 12,
+      "covered": 12,
+      "uncovered": ""
+    },
+    "src/server/task-records/browser.ts": {
+      "changed_exec": 94,
+      "covered": 94,
+      "uncovered": ""
+    },
+    "src/server/task-records/service.ts": {
+      "changed_exec": 153,
+      "covered": 153,
+      "uncovered": ""
+    },
+    "src/server/transport/browser-api/router.ts": {
+      "changed_exec": 7,
+      "covered": 7,
+      "uncovered": ""
+    },
+    "src/server/transport/http.ts": {
+      "changed_exec": 2,
+      "covered": 2,
+      "uncovered": ""
+    },
+    "src/shared/task-records.ts": {
+      "changed_exec": 116,
+      "covered": 116,
+      "uncovered": ""
+    },
+    "src/web/project-records.tsx": {
+      "changed_exec": 61,
+      "covered": 61,
+      "uncovered": ""
+    }
+  },
+  "not_in_report": {},
+  "exclusions": [],
+  "code_state": {
+    ".agents/skills/x-mingting-tools/scripts/record-import/import.ts": "02756e81395a593083062be88f7fd72d59b4b72a",
+    ".agents/skills/x-mingting-tools/scripts/record-import/scan.ts": "005b1a877cbb0053ba3c738ee7d99988adde3b3d",
+    "src/server/config.ts": "f892a0e6d55e9241eaafa940bd3a8b6d5a43e11e",
+    "src/server/storage/task-records-store.ts": "e51f14a8bc5a5b966b2ffe4907b216ca7a91f5c0",
+    "src/server/task-records/browser.ts": "d6c7568e46c31580b32815bbbade7df8c13922f6",
+    "src/server/task-records/service.ts": "7e5769fc25156657ec1a7c0d2570ebd1dd848b95",
+    "src/server/transport/browser-api/router.ts": "fc2d1e1bff2b9f3a88fdc519dc829830f38b4168",
+    "src/server/transport/http.ts": "e657d10ae0cea6b5aa6881eb0c86ccb42d02193c",
+    "src/shared/task-records.ts": "bc5a813212b25581fe1432952dff05924cf17c41",
+    "src/web/page-nav.tsx": "e70a93d76db7cbba75ec174bf5ffad94edae5143",
+    "src/web/project-records.tsx": "78cda36a056861ee2f184898a9324da7dd609ec6",
+    "tests/platform.test.ts": "1184b9ed93992145482a03f0f47438e25d9ac5f8",
+    "tests/project-records-ui.spec.ts": "239bf79f9cbf6a9645d1c4c2a87c90db25f9c46f",
+    "tests/record-import.test.ts": "3f8d0a8aeac5279315e5b22a155dee3393779bed",
+    "tests/task-records-phase-two.test.ts": "5d339ff03149e32e6649161ebb5cb4a6dc17735c"
+  },
+  "reports": [
+    "reports/task-records/20261130/phase-two-backend/coverage.lcov",
+    "reports/task-records/20261130/phase-two-import/combined.lcov",
+    "reports/task-records/20261130/phase-two-import/native-formal.lcov",
+    "reports/task-records/20261130/phase-two-web/coverage.lcov"
+  ],
+  "runs": [
+    {
+      "cmd": "cd '/Volumes/machub_app/proj/x-mingting/var/task-records-phase-two.YocdmXMw/runtime' && PLAYWRIGHT_CHROMIUM_EXECUTABLE='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' npm test",
+      "exit": 0,
+      "log": "docs/spec/task-records/tasks/task-phase-two-records/evidence/test-run-1.log"
+    }
+  ],
+  "finished_at": 1796011227.8769002,
+  "tests_ok": true,
+  "ok": true
+}

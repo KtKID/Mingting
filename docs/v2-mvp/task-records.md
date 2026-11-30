@@ -342,7 +342,7 @@ x-mingting-tools 里要为各任务类型列出**推荐指标清单**（不强�
 - 导入脚本不直接碰数据库，本机部署和服务器部署都走同一条路。
 
 - **不回写文档**：导入时不往文档底部写 id。之后 agent 进到文档、发现底部没有 id，走 F2 登记，路径幂等会直接返回导入时建好的 id，这时再写进去。
-- 原型：明庭仓库的 `scripts/record-import/`（零依赖 Node 脚本，30 个用例），用 big-rts 的 city-building 和明庭自身 docs 两份真实文档验证通过。原型的 `store.mjs` 自带一个本地库，只用来验证扫描规则；正式版以 `scan.mjs` 和 `normalize-remote.mjs` 为基础迁进 skill，改成调用 `import_records`，迁移完成后删掉原型。
+- 扫描规则源于历史提交 `97816b8` 的原型，已用 big-rts 和明庭自身文档验证。正式扫描与 CLI 放在 [x-mingting-tools](../../.agents/skills/x-mingting-tools/references/task-records.md#f9-历史导入)，写库由明庭的 `import_records` 完成。
 
 ### 12.3 扫描规则
 
@@ -361,7 +361,7 @@ x-mingting-tools 里要为各任务类型列出**推荐指标清单**（不强�
 
 | 头部状态行 | 导入为 |
 |---|---|
-| 已完成 / 验收通过 / 已验证 | 已验收（验收人：历史导入） |
+| 已验收 / 已完成 / 验收通过 / 已验证 | 已验收（验收人：历史导入） |
 | 同上，但同一行出现「未通」「未验」「🟡」 | **降为待验收**，写 warning |
 | 待验证 / 待验收 / 已实现 | 待验收 |
 | 进行中 | 进行中 |
@@ -390,7 +390,7 @@ x-mingting-tools 里要为各任务类型列出**推荐指标清单**（不强�
 | 3 | 记录服务 | `src/server/records/` 新 service | 第 5 节 9 个操作（含 takeover、conflict、changed、快记、批量导入），上限读 `records` 配置；账号初始化时建好「杂项」项目；remote 规整移植原型 `normalize-remote` |
 | 4 | MCP 工具 | `src/server/records/transport.ts` | `registerRecordTools` 改注册新工具（含 `import_records`，`resolve_project` 返回 `limits`），`sync_project_records` 下线 |
 | 5 | 去掉定时扫描 | `src/server/records/service.ts` | 删掉 `ProjectRecords` 的 `setInterval`；旧 `project_records` 表弃用，历史用新导入器重导 |
-| 6 | 导入脚本正式版 | x-mingting-tools 的 `scripts/` | 以原型 `scan.mjs`、`normalize-remote.mjs` 为基础，写库改为调 `import_records`；完成后删除明庭仓库里的原型 |
+| 6 | 导入脚本正式版 | x-mingting-tools 的 `scripts/` | 迁移历史扫描规则，调用 `import_records` 写入明庭服务 |
 | 6b | 记录配置 | `config.yaml`、`src/server/config.ts` | 新增 `records` 段：`summaryMaxChars`（默认 500）等字段上限，以及本机部署用的 `importerPath` |
 | 7 | web 树状页面 | `src/web/project-records.tsx`、`browser-api/router.ts` | 按 12.5 改；加"添加项目""补扫"按钮和读取路由 |
 | 8 | 测试 | `tests/project-records*.ts` | 换成新服务、MCP 工具和导入的用例 |
