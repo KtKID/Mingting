@@ -127,14 +127,6 @@ export async function runRegression(approvalOnly = false) {
       APPROVAL_REGRESSION_DB: resolve(privateDirectory, "platform.sqlite"),
       UI_REGRESSION_DB: resolve(privateDirectory, "ui.sqlite"),
     };
-    if (!approvalOnly && !controller.signal.aborted)
-      await runStage(
-        archive,
-        "unit",
-        ["run", "test:unit"],
-        controller.signal,
-        env,
-      );
     if (!controller.signal.aborted) {
       const built = await runStage(
         archive,
@@ -143,6 +135,15 @@ export async function runRegression(approvalOnly = false) {
         controller.signal,
         env,
       );
+      // 后端路由测试也会访问首页，先生成本次构建的静态入口。
+      if (built === 0 && !approvalOnly && !controller.signal.aborted)
+        await runStage(
+          archive,
+          "unit",
+          ["run", "test:unit"],
+          controller.signal,
+          env,
+        );
       if (built === 0 && !approvalOnly && !controller.signal.aborted)
         await runStage(
           archive,
