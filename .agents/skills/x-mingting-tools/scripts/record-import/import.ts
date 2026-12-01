@@ -68,13 +68,9 @@ async function main() {
   if (!remotes.length)
     throw new ImportError("项目没有远程仓库，请先 git remote add（不需要推送）");
   const url = args[2] ?? "http://127.0.0.1:60390/mcp";
-  const dirName = basename(root);
   const resolved = await callTool(url, "resolve_project", {
     git_remotes: remotes,
-    name:
-      [...dirName].length > 50
-        ? [...dirName].slice(0, 49).join("") + "…"
-        : dirName,
+    name: basename(root),
   });
   const { warnings, ...plan } = scanProject(root, resolved.limits);
   const result = await callTool(url, "import_records", {

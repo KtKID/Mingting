@@ -137,7 +137,7 @@ v0.2 变更：抢单和接手改为"发现有人在做就问用户"，由 skill 
 ### 5.1 字段上限
 
 - 上限只在服务端配置一处：`config.yaml` 的 `records.summaryMaxChars`，默认 500；标题 50 字、指标 8 项等其他上限同样放在 `records` 段。
-- 其余字段的上限写死在服务端，不随配置变：type 20 字、branch 200、doc 300、项目名 50、request_id 100、accepted_by 50、每个 remote 地址 500；feats / features 最多 100 个，每个 40 字。超出返回 `limit_exceeded`。
+- 其余字段的上限写死在服务端，不随配置变：type 20 字、branch 200、doc 300、request_id 100、accepted_by 50、每个 remote 地址 500；feats / features 最多 100 个，每个 40 字。超出返回 `limit_exceeded`。项目名只做显示，超过 50 字时服务端截成 49 字加「…」，不报错。
 - `resolve_project` 把当前上限放在返回的 `limits` 里。导入脚本、agent 写摘要前按它截断，超过一律截成「上限减 1 个字 + …」。
 - 调用方连不上明庭时按默认 500 截断；服务端仍会校验，超长直接拒绝。改了配置之后，只要调用方是先 resolve 再提交，就不会出现两边不一致。
 
