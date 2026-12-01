@@ -10,3 +10,7 @@ test-results/
 *.sqlite*
 /Report/
 /reports/
+evidence/
+.DS_Store
+.video_agent/
+.workbuddy/
