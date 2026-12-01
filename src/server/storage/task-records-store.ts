@@ -34,15 +34,11 @@ export class TaskRecordsStore {
       projectSchema,
     );
   }
-  projectByKey(key: string) {
-    return this.parse(
-      this.db.prepare("SELECT data FROM record_projects WHERE key=?").get(key),
-      projectSchema,
-    );
-  }
   putProject(p: Project) {
     this.db
-      .prepare("INSERT INTO record_projects VALUES (?,?,?)")
+      .prepare(
+        "INSERT INTO record_projects VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
+      )
       .run(p.id, p.key, JSON.stringify(p));
   }
   projects() {

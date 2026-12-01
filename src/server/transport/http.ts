@@ -13,7 +13,6 @@ import { mcpRouter } from "./mcp.js";
 import { subscriberRouter } from "./subscriber/router.js";
 import { webAssetsRouter } from "./web-assets.js";
 import type { ProjectDirectoryDialog } from "../records/directory-picker.js";
-import { ProjectRecords } from "../records/service.js";
 import { DiscussionService } from "../discussions/service.js";
 
 type Config = {
@@ -32,7 +31,6 @@ export function createPlatform(config: Config) {
   const { workspace, mode = "codex" } = config;
   const { tasks, web, records: recordLimits } = loadConfig(config.configPath);
   const store = new Store(config.dbPath);
-  const records = new ProjectRecords(store);
   const taskRecords = new TaskRecordsService(store.taskRecords, recordLimits);
   const discussions = new DiscussionService(store);
   const service = new TaskService(
@@ -57,7 +55,6 @@ export function createPlatform(config: Config) {
       service,
       workspace,
       mode,
-      records,
       config.chooseProjectDirectory,
       discussions,
       taskRecords,
@@ -70,12 +67,11 @@ export function createPlatform(config: Config) {
       service,
       tasks.approvalWaitMs,
       wakeupHost?.publisher,
-      records,
       discussions,
       taskRecords,
     ),
   );
   app.use(webAssetsRouter());
   app.use(httpErrorHandler);
-  return { app, service, store, records, discussions };
+  return { app, service, store, discussions };
 }

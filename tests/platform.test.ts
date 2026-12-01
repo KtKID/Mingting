@@ -938,7 +938,6 @@ test("real HTTP MCP publish → SQLite → ACP child permission → browser API 
         "list_task_records",
         "get_task_record",
         "quick_record",
-        "sync_project_records",
         "create_discussion_group",
         "post_discussion_message",
         "get_history",

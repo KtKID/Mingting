@@ -39,7 +39,7 @@ test("任务记录 MCP：登记、状态、接手、快记与存储约束", asyn
   let notifications = 0;
   platform.store.onChange = () => notifications++;
   const p = await call("resolve_project", {
-    git_remote: "https://user:token@github.com/KtKID/foo.git",
+    git_remotes: ["https://user:token@github.com/KtKID/foo.git"],
   });
   assert.ok(!p.isError);
   const project = p.structuredContent.project;
@@ -50,10 +50,51 @@ test("任务记录 MCP：登记、状态、接手、快记与存储约束", asyn
     "https://user:token@github.com/KtKID/foo/",
   ])
     assert.equal(
-      (await call("resolve_project", { git_remote: remote })).structuredContent
-        .project.id,
+      (await call("resolve_project", { git_remotes: [remote] }))
+        .structuredContent.project.id,
       project.id,
     );
+  // GitHub 和 Gitea 同时配置时并入同一项目，之后只配 Gitea 也能找到；
+  // 指向本机目录的 remote 跳过。
+  const withGitea = await call("resolve_project", {
+    git_remotes: [
+      "ssh://git@gitea.home:2222/ktkid/foo.git",
+      "https://github.com/KtKID/foo.git",
+      "/backup/foo.git",
+      "C:/backup/foo",
+    ],
+  });
+  assert.equal(withGitea.structuredContent.project.id, project.id);
+  assert.equal(withGitea.structuredContent.created, false);
+  assert.deepEqual(withGitea.structuredContent.project.remotes, [
+    "github.com/ktkid/foo",
+    "gitea.home/ktkid/foo",
+  ]);
+  assert.equal(
+    (
+      await call("resolve_project", {
+        git_remotes: ["https://gitea.home/ktkid/foo"],
+      })
+    ).structuredContent.project.id,
+    project.id,
+  );
+  const separate = (
+    await call("resolve_project", {
+      git_remotes: ["https://gitea.home/ktkid/bar.git"],
+    })
+  ).structuredContent.project;
+  assert.equal(
+    (
+      await call("resolve_project", {
+        git_remotes: [
+          "https://gitea.home/ktkid/bar.git",
+          "https://github.com/KtKID/foo.git",
+        ],
+      })
+    ).structuredContent.code,
+    "conflict",
+  );
+  assert.notEqual(separate.id, project.id);
   assert.equal(p.structuredContent.limits.summaryMaxChars, 500);
   const item = (
     await call("record_item", {
@@ -101,52 +142,16 @@ test("任务记录 MCP：登记、状态、接手、快记与存储约束", asyn
         })
       ).isError,
     );
-  const beforeConflict = (await call("get_task_record", { task_id: task.id }))
-    .structuredContent;
-  const claimEvent = beforeConflict.events.find((e: any) => e.to === "已接单");
-  assert.notEqual(claimEvent.at, task.createdAt);
-  const conflict = await call("update_task_record", {
-    task_id: task.id,
-    actor: "codex@linux",
-    to: "进行中",
-  });
-  assert.equal(conflict.structuredContent.code, "conflict");
-  assert.deepEqual(conflict.structuredContent.current, {
-    assignee: "codex@mac",
-    startedAt: claimEvent.at,
-    summary: "摘要",
-  });
-  assert.deepEqual(
-    (await call("get_task_record", { task_id: task.id })).structuredContent,
-    beforeConflict,
-  );
+  // 服务端不校验执行者：另一台设备直接推进状态即成为执行者。
   await new Promise((r) => setTimeout(r, 5));
-  const takeover = await call("update_task_record", {
+  const handover = await call("update_task_record", {
     task_id: task.id,
     actor: "codex@linux",
     to: "进行中",
-    takeover: true,
     metrics: { 面数: "3200", 贴图: "2" },
   });
-  assert.equal(takeover.structuredContent.task.assignee, "codex@linux");
-  const afterTakeover = (await call("get_task_record", { task_id: task.id }))
-    .structuredContent;
-  const takeoverEvent = afterTakeover.events.at(-1);
-  assert.notEqual(takeoverEvent.at, claimEvent.at);
-  const conflictAfterTakeover = await call("update_task_record", {
-    task_id: task.id,
-    actor: "codex@mac",
-    to: "进行中",
-  });
-  assert.deepEqual(conflictAfterTakeover.structuredContent.current, {
-    assignee: "codex@linux",
-    startedAt: takeoverEvent.at,
-    summary: "摘要",
-  });
-  assert.deepEqual(
-    (await call("get_task_record", { task_id: task.id })).structuredContent,
-    afterTakeover,
-  );
+  assert.ok(!handover.isError);
+  assert.equal(handover.structuredContent.task.assignee, "codex@linux");
   await call("update_task_record", {
     task_id: task.id,
     actor: "codex@linux",
@@ -199,7 +204,7 @@ test("任务记录 MCP：登记、状态、接手、快记与存储约束", asyn
       ["codex@mac", "status", "待开始", "已接单", "摘要"],
       ["codex@mac", "status", "已接单", "进行中", "摘要"],
       ["codex@mac", "status", "进行中", "待验收", "摘要"],
-      ["codex@linux", "takeover", "待验收", "进行中", "摘要"],
+      ["codex@linux", "status", "待验收", "进行中", "摘要"],
       ["codex@linux", "status", "进行中", "待验收", "交付模型"],
       ["codex@mac", "status", "待验收", "已验收", "交付模型"],
     ],
@@ -306,6 +311,16 @@ test("任务记录 MCP：登记、状态、接手、快记与存储约束", asyn
     ["record_task", { ...args, doc: "../outside" }, "invalid_input"],
     ["record_task", { ...args, doc: "C:\\outside" }, "invalid_input"],
     ["record_task", { ...args, doc: "docs//alias" }, "invalid_input"],
+    // 不可配置的字段上限。
+    ["record_task", { ...args, doc: "cap-type", type: "类".repeat(21) }, "limit_exceeded"],
+    ["record_task", { ...args, doc: "cap-branch", branch: "b".repeat(201) }, "limit_exceeded"],
+    ["record_task", { ...args, doc: `${"d/".repeat(150)}x` }, "limit_exceeded"],
+    [
+      "record_task",
+      { ...args, doc: "cap-feats", feats: Array.from({ length: 101 }, (_, i) => `f${i}`) },
+      "limit_exceeded",
+    ],
+    ["record_task", { ...args, doc: "cap-feat", feats: ["f".repeat(41)] }, "limit_exceeded"],
     ["record_task", { ...args, doc: "other", actor: "wrong" }, "invalid_input"],
     [
       "update_task_record",
@@ -369,7 +384,7 @@ test("任务记录 MCP：登记、状态、接手、快记与存储约束", asyn
   countDb.close();
   const other = (
     await call("resolve_project", {
-      git_remote: "https://github.com/KtKID/fork.git?token=secret",
+      git_remotes: ["https://github.com/KtKID/fork.git?token=secret"],
     })
   ).structuredContent.project;
   assert.notEqual(other.id, project.id);
@@ -378,7 +393,7 @@ test("任务记录 MCP：登记、状态、接手、快记与存储约束", asyn
       .structuredContent.code,
     "not_found",
   );
-  // 放弃后重新接单时，冲突时间应指向新的接单事件。
+  // 放弃后重新接单，新接单事件的时间与第一次不同。
   const reclaimed = (await call("record_task", { ...args, doc: "reclaimed" }))
     .structuredContent.task;
   await call("update_task_record", {
@@ -400,20 +415,6 @@ test("任务记录 MCP：登记、状态、接手、快记与存储约束", asyn
   const reHistory = (await call("get_task_record", { task_id: reclaimed.id }))
     .structuredContent;
   assert.notEqual(reHistory.events[1].at, reHistory.events.at(-1).at);
-  const reConflict = await call("update_task_record", {
-    task_id: reclaimed.id,
-    actor: "codex@linux",
-    to: "进行中",
-  });
-  assert.equal(
-    reConflict.structuredContent.current.startedAt,
-    reHistory.events.at(-1).at,
-  );
-  assert.deepEqual(
-    (await call("get_task_record", { task_id: reclaimed.id }))
-      .structuredContent,
-    reHistory,
-  );
   await call("update_task_record", {
     task_id: reclaimed.id,
     actor: "codex@mac",
@@ -640,7 +641,8 @@ test("任务记录 MCP：登记、状态、接手、快记与存储约束", asyn
   assert.equal(movedDetail.structuredContent.events.at(-1).kind, "update");
   assert.equal(movedDetail.structuredContent.events.at(-2).to, "已验收");
   const itemDetail = await call("get_task_record", { task_id: task.id });
-  assert.equal(itemDetail.structuredContent.item.status, "待开始");
+  // 一个已验收、一个待开始，事项算进行中。
+  assert.equal(itemDetail.structuredContent.item.status, "进行中");
   const completedItem = (
     await call("record_item", {
       project_id: project.id,
@@ -669,8 +671,8 @@ test("任务记录 MCP：登记、状态、接手、快记与存储约束", asyn
   );
   // 错误输入和不可达对象保留原记录，并给调用方明确错误。
   for (const [name, input, code] of [
-    ["resolve_project", { git_remote: "https://token@bad" }, "invalid_input"],
-    ["resolve_project", { local_root: "relative" }, "invalid_input"],
+    ["resolve_project", { git_remotes: ["https://token@bad"] }, "invalid_input"],
+    ["resolve_project", { git_remotes: [] }, "invalid_input"],
     ["get_task_record", { task_id: "missing" }, "not_found"],
     ["update_item", { item_id: "missing", title: "x" }, "not_found"],
     [
@@ -776,7 +778,7 @@ test("任务记录 MCP：登记、状态、接手、快记与存储约束", asyn
   assert.ok(!JSON.stringify(dbRows).includes("token"));
   assert.ok(!JSON.stringify(dbRows).includes("secret"));
   const badRemote = await call("resolve_project", {
-    git_remote: "https://user:token@broken",
+    git_remotes: ["https://user:token@broken"],
   });
   assert.equal(badRemote.structuredContent.code, "invalid_input");
   assert.ok(!JSON.stringify(badRemote).includes("token"));
@@ -822,7 +824,9 @@ test("自定义上限从配置进入 MCP，合法边界可以写入", async (t) 
   );
   const call = async (name: string, args: Record<string, unknown>) =>
     (await client.callTool({ name, arguments: args })).structuredContent as any;
-  const resolved = await call("resolve_project", { local_root: root });
+  const resolved = await call("resolve_project", {
+    git_remotes: ["https://github.com/example/limits"],
+  });
   assert.equal(resolved.limits.summaryMaxChars, 300);
   // 用配置的单条分页验证游标推进和最后一页结束。
   for (const doc of ["page-a", "page-b"]) {

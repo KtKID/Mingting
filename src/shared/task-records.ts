@@ -13,6 +13,8 @@ export const actorSchema = z.string().regex(/^[\w.-]+@[\w.-]+(#[\w.-]+)?$/);
 export const projectSchema = z.object({
   id: z.string(),
   key: z.string(),
+  /** 规整后的全部远程地址；旧记录没有时按 key 一个。 */
+  remotes: z.array(z.string()).optional(),
   name: z.string(),
   createdAt: z.string(),
 });
@@ -54,6 +56,7 @@ export const eventSchema = z.object({
   seq: z.number().int().positive(),
   at: z.string(),
   actor: actorSchema,
+  // takeover 只为读取旧库里的历史事件保留，不再产生。
   kind: z.enum(["create", "status", "update", "takeover"]),
   from: taskStatusSchema.nullable(),
   to: taskStatusSchema.nullable(),
@@ -76,8 +79,7 @@ const doc = str.refine(
 export const inputs = {
   resolve_project: z
     .object({
-      git_remote: str.optional(),
-      local_root: str.optional(),
+      git_remotes: z.array(str).min(1).max(10),
       name: str.optional(),
     })
     .strict(),
@@ -161,7 +163,6 @@ export const inputs = {
       task_id: str,
       actor: actorSchema,
       to: taskStatusSchema.optional(),
-      takeover: z.boolean().optional(),
       summary: z.string().optional(),
       metrics: z
         .record(z.string(), z.union([z.string(), z.number().finite()]))
@@ -205,7 +206,6 @@ export const errorSchema = z.object({
   message: z.string(),
   field: z.string().optional(),
   max: z.number().optional(),
-  current: z.unknown().optional(),
 });
 export const importRecordsResultSchema = z.object({
   items: z.object({

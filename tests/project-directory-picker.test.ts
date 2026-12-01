@@ -127,7 +127,6 @@ test("T2 directory picker needs session and CSRF, handles cancellation and non-G
   const invalid = await repo.pick();
   assert.equal(invalid.status, 422);
   assert.match(JSON.stringify(await invalid.json()), /Git/);
-  assert.deepEqual(repo.platform.store.projectRecords(), []);
   assert.deepEqual(repo.platform.store.list(), []);
   assert.deepEqual(repo.platform.store.unfinished(), []);
   assert.deepEqual(repo.platform.store.deliveries(0), []);

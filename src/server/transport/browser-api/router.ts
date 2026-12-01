@@ -13,14 +13,12 @@ import { projectRecordsRouter } from "../../records/transport.js";
 import type { ProjectDirectoryDialog } from "../../records/directory-picker.js";
 import { discussionBrowserRouter } from "../../discussions/transport.js";
 import type { DiscussionService } from "../../discussions/service.js";
-import type { ProjectRecords } from "../../records/service.js";
 
 /** 挂载网页会话、任务查询与操作，以及实时快照。 */
 export function browserApiRouter(
   service: TaskService,
   workspace: string,
   mode: "fake" | "codex",
-  records?: ProjectRecords,
   chooseProjectDirectory?: ProjectDirectoryDialog,
   discussions?: DiscussionService,
   taskRecords?: TaskRecordsService,
@@ -43,8 +41,7 @@ export function browserApiRouter(
   if (taskRecords && recordConfig)
     router.use(taskRecordsBrowserRouter(taskRecords, recordConfig));
   if (discussions) router.use(discussionBrowserRouter(discussions));
-  if (records)
-    router.use(projectRecordsRouter(records, chooseProjectDirectory));
+  router.use(projectRecordsRouter(chooseProjectDirectory));
   router.get(
     "/api/tasks",
     /* 返回网页任务列表。 */ (_req, res) => res.json(store.list()),
