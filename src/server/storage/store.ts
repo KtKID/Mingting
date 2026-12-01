@@ -12,10 +12,6 @@ import {
   type DiscussionHistoryInput,
   type PostDiscussionInput,
 } from "../../shared/topic-discussions.js";
-import {
-  projectRecordSchema,
-  type ProjectRecord,
-} from "../../shared/project-records.js";
 import { mkdirSync, openSync, closeSync, chmodSync } from "node:fs";
 import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -197,7 +193,6 @@ export class Store {
         }),
       );
     this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
-      CREATE TABLE IF NOT EXISTS project_records (id TEXT PRIMARY KEY, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS discussion_groups (group_id TEXT PRIMARY KEY NOT NULL, title_json TEXT NOT NULL, created_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS discussion_messages (
         group_id TEXT NOT NULL REFERENCES discussion_groups(group_id),
@@ -1161,21 +1156,6 @@ export class Store {
       .map((row) => discussionAccessApplicationSchema.parse(row));
   }
 
-  /** 项目记录独立存储，保持执行任务、事件和唤醒数据原样。 */
-  projectRecords(): ProjectRecord[] {
-    return this.db
-      .prepare("SELECT data FROM project_records ORDER BY id")
-      .all()
-      .map((row) => projectRecordSchema.parse(JSON.parse(String(row.data))));
-  }
-  saveProjectRecord(record: ProjectRecord) {
-    const value = projectRecordSchema.parse(record);
-    this.db
-      .prepare(
-        "INSERT INTO project_records VALUES (?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
-      )
-      .run(value.id, JSON.stringify(value));
-  }
   /** 关闭 SQLite 数据库连接。 */
   close() {
     this.db.close();

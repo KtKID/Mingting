@@ -113,20 +113,19 @@ function clipTitle(text: string) {
 // 去掉 markdown 链接的 URL 部分，只留链接文字，避免把锚点 #feat06 当成 feat
 const stripLinkUrls = (s: string) => s.replace(/\]\([^)]*\)/g, "]");
 
-// 读取 git 原始配置值；没有远程或不是 git 仓库时返回 null。凭据已去掉，不进计划。
-export function readGitRemote(root: string): string | null {
+// 读取全部 remote 的原始地址；没有远程或不是 git 仓库时返回空数组。地址只交给明庭，不进计划。
+export function readGitRemotes(root: string): string[] {
   try {
-    const out = execFileSync(
+    return execFileSync(
       "git",
-      ["-C", root, "config", "--get", "remote.origin.url"],
-      {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-      },
-    ).trim();
-    return out || null;
+      ["-C", root, "config", "--get-regexp", "^remote\\..*\\.url$"],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+    )
+      .split("\n")
+      .map((line) => line.trim().split(/\s+/)[1])
+      .filter(Boolean);
   } catch {
-    return null;
+    return [];
   }
 }
 

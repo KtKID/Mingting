@@ -25,6 +25,7 @@ MVP 0.2 is a local task platform. MCP exposes one publishing tool. A separate Co
 | Human approvals            | Automatic prompt with user and subscriber choices. User decisions take priority; a subscriber decision starts a 10-second user window. Third-party review is disabled. |
 | Recovery and reporting     | Heartbeat leases, ordered/idempotent status reports, process-failure recovery and explicit retry. Event receipt is not execution success.                              |
 | Persistence                | SQLite stores tasks, runs, approvals and bounded ACP session history. Task-availability events support replay.                                                         |
+| Task records               | MCP records items, tasks, status, summaries and acceptance per project, identified by git remotes; the web page `/records` shows them as a tree. |
 
 This MVP targets one trusted local user, one platform instance and one Codex executor. It does not include multiple Harnesses, remote workers, multi-user authentication/authorization, task DAGs, a chat workspace, model routing, automatic Git merges or a public backend. The web interface is currently Chinese; the language switch above applies to the documentation.
 
@@ -237,7 +238,7 @@ The default run includes backend and offline ACP replay, the build, desktop and 
 MVP 0.2 passed 21 backend/subscription integration tests, four desktop/mobile browser tests and TypeScript/Vite build checks. These include actual HTTP MCP/SSE, a separate connector process and fake ACP processes, including cancellation of a deliberately unresponsive child. See the [detailed test report](docs/TEST-REPORT.md) for limits and evidence. No real model or real Codex tool-permission end-to-end result is claimed.
 
 - `src/shared/protocol.ts`: schemas, derived types and limits.
-- `src/server/`: `main.ts` starts the service. `transport/` handles requests, `tasks/` coordinates task state, `storage/` handles persistence, `wakeup/` delivers completion events, and `harness/` contains execution adapters.
+- `src/server/`: `main.ts` starts the service. `transport/` handles requests, `tasks/` coordinates task state, `storage/` handles persistence, `wakeup/` delivers completion events, `harness/` contains execution adapters, `task-records/` implements the task-record MCP tools, status rules and web API, and `records/` keeps only the directory picker used by the web page.
 - `src/connector/`: SSE reception, claims, heartbeats, ACP execution and reporting.
 - `src/web/`: task list, publishing form and human approvals.
 - `scripts/publish-task.ts`: MCP SDK client example.
@@ -250,3 +251,28 @@ Upstream projects: [Codex ACP](https://github.com/agentclientprotocol/codex-acp)
 ## Approval subscription
 
 Publication supports `approvalTargets: ["subscriber"]` (default), or `[]` for user-only review. The publisher receives a private `approvalSubscription`; use `wait_for_approval` and `submit_approval_decision` or the dedicated HTTP SSE stream. The platform shows an automatic approval dialog. User decisions during the pending window take immediate priority; a subscriber decision starts a server-owned 10-second window, after which it becomes final. Third-party review is visibly disabled. See [approval rules and APIs](docs/APPROVALS.md).
+
+## Task records
+
+Mingting records development and non-development work per project: items (one spec each) and tasks (one task document each), with status, summary, output metrics and acceptance notes. Details stay in the project documents; Mingting stores only summaries and project-relative paths. Execution does not pass through Mingting.
+
+- **Project identity:** projects are identified by their git remotes; pushing is not required. The agent passes every remote URL (`git config --get-regexp '^remote\..*\.url$'`) to `resolve_project`. The server strips scheme, credentials, port and `.git` before matching. If any address is already registered, it is the same project and new addresses are added to it, so GitHub and Gitea remotes of one repository merge. Repositories without a remote cannot be registered.
+- **Status:** 待开始 → 已接单 → 进行中 → 待验收 → 已验收; unfinished tasks can be set to 搁置; quick records are created as 已完成. Mingting does not enforce ownership: the `actor` (`harness@device`) that advances a task becomes its displayed assignee.
+- **Document markers:** item and task IDs are written at the bottom of the spec and task documents and committed with the repository. The project ID is not stored locally; it is looked up from the remotes each time.
+
+| MCP tool                                | Purpose                                                              |
+| --------------------------------------- | -------------------------------------------------------------------- |
+| `resolve_project`                       | Find or create a project from its remotes; returns field `limits`    |
+| `record_item` / `update_item`           | Register or update an item, idempotent per project and path          |
+| `record_task` / `update_task_record`    | Register a task, advance status, update summary, metrics, acceptance |
+| `list_task_records` / `get_task_record` | List unfinished tasks, or read one task with its event timeline      |
+| `quick_record`                          | Quick record for ad-hoc actions; goes to 杂项 without a project      |
+| `import_records`                        | History import only; fills gaps, never overwrites                    |
+
+The web page `/records` shows project → item → task and can add a project and import its history. Field limits are set in the `records` section of `config.yaml`.
+
+The agent workflow (F0–F10) lives in [x-mingting-tools](.agents/skills/x-mingting-tools/SKILL.md). Run `python3 .agents/skills/x-mingting-tools/scripts/install-codex.py` from this repository to install it for Codex. To import history, run on the device that has the project:
+
+```bash
+node .agents/skills/x-mingting-tools/scripts/record-import/import.ts <project dir> [--url <MCP URL>]
+```

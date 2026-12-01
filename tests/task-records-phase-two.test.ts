@@ -52,7 +52,7 @@ test("批量导入只补缺并在非法行时整体回滚", async (t) => {
     };
   const project = (
     await call("resolve_project", {
-      git_remote: "https://github.com/example/test",
+      git_remotes: ["https://github.com/example/test"],
     })
   ).structuredContent.project;
   const plan = {
@@ -344,7 +344,7 @@ test("浏览器读取不加载扫描器，详情意外错误统一脱敏", async
   // 模块加载即写标记，扫描结果留空；GET 必须保持标记不存在。
   writeFileSync(
     importer,
-    `import {writeFileSync} from 'node:fs';\nwriteFileSync(${JSON.stringify(marker)}, 'loaded');\nexport function readGitRemote() { return null; }\nexport function scanProject() { return {items: [], tasks: [], warnings: []}; }\n`,
+    `import {writeFileSync} from 'node:fs';\nwriteFileSync(${JSON.stringify(marker)}, 'loaded');\nexport function readGitRemotes() { return []; }\nexport function scanProject() { return {items: [], tasks: [], warnings: []}; }\n`,
   );
   const configPath = join(root, "config.yaml");
   writeFileSync(

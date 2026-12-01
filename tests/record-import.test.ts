@@ -379,6 +379,14 @@ test("正式 CLI 接收 SSE 工具响应并处理远端失败", async (t) => {
   const { spawn, execFileSync } = await import("node:child_process");
   const root = makeProject({ "a.md": "# 测试\n> 状态：待开始\n" });
   execFileSync("git", ["init", "-q", root]);
+  execFileSync("git", [
+    "-C",
+    root,
+    "remote",
+    "add",
+    "origin",
+    "https://example.com/group/cli.git",
+  ]);
   const calls = [];
   let fail = false;
   // 本地 MCP 样本返回真实 Streamable HTTP 的 SSE 消息格式。

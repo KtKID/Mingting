@@ -35,8 +35,9 @@ export class TaskRecordsService {
     private db: TaskRecordsStore,
     private limits: RecordsConfig,
   ) {}
-  projectIdentity(id: string) {
-    return this.db.project(id)?.key;
+  projectRemotes(id: string) {
+    const p = this.db.project(id);
+    return p ? (p.remotes ?? [p.key]) : undefined;
   }
   numericLimits() {
     const { importerPath: _path, ...limits } = this.limits;
@@ -64,7 +65,9 @@ export class TaskRecordsService {
     return {
       projects: projects.map((p) => {
         const tasks = this.db.tasks(p.id);
-        const github = /^github\.com\/([^/]+\/[^/]+)$/.exec(p.key);
+        const github = (p.remotes ?? [p.key])
+          .map((k) => /^github\.com\/([^/]+\/[^/]+)$/.exec(k))
+          .find(Boolean);
         return {
           id: p.id,
           name: p.name,
@@ -192,29 +195,45 @@ export class TaskRecordsService {
         this.db.addEvent(t.id, e);
       };
       if (name === "resolve_project") {
-        let key: string;
-        if (a.git_remote) {
-          try {
-            key = normalizeRemote(a.git_remote);
-          } catch {
-            return fail("invalid_input", "远程地址无效，请检查地址");
-          }
-        } else {
-          if (!a.local_root || !isAbsolute(a.local_root))
-            return fail("invalid_input", "请提供远程地址或本地绝对路径");
-          key = `local:${a.local_root}`;
+        // 解析不了的地址（如指向本机目录的 remote）跳过，至少要有一个可用。
+        const keys = [
+          ...new Set<string>(
+            a.git_remotes.flatMap((r: string) => {
+              try {
+                return [normalizeRemote(r)];
+              } catch {
+                return [];
+              }
+            }),
+          ),
+        ];
+        if (!keys.length)
+          return fail("invalid_input", "远程地址无效，请检查地址");
+        // 任一远程地址已登记就是同一项目；新地址补进该项目。
+        const remotesOf = (p: { key: string; remotes?: string[] }) =>
+          p.remotes ?? [p.key];
+        const matched = this.db
+          .projects()
+          .filter((p) => remotesOf(p).some((k) => keys.includes(k)));
+        if (matched.length > 1)
+          return fail(
+            "conflict",
+            `这些远程地址分别属于不同项目 ${matched.map((p) => p.id).join("、")}，请让用户决定`,
+          );
+        if (matched.length === 1) {
+          const old = matched[0];
+          const missing = keys.filter((k) => !remotesOf(old).includes(k));
+          const p = missing.length
+            ? { ...old, remotes: [...remotesOf(old), ...missing] }
+            : old;
+          if (missing.length) this.db.putProject(p);
+          return { project: p, limits: this.numericLimits(), created: false };
         }
-        const existing = this.db.projectByKey(key);
-        if (existing)
-          return {
-            project: existing,
-            limits: this.numericLimits(),
-            created: false,
-          };
         const p = {
           id: id("P"),
-          key,
-          name: a.name || key.split("/").pop() || key,
+          key: keys[0],
+          remotes: keys,
+          name: a.name || keys[0].split("/").pop() || keys[0],
           createdAt: now(),
         };
         this.db.putProject(p);
@@ -427,8 +446,7 @@ export class TaskRecordsService {
             a.doc ||
             a.branch ||
             a.accepted_by ||
-            a.acceptance_note ||
-            a.takeover)
+            a.acceptance_note)
         )
           return fail("immutable", "快记状态固定，只能修改摘要和引用");
         if (!old.quick && ["已验收", "搁置", "已完成"].includes(old.status)) {
@@ -439,8 +457,7 @@ export class TaskRecordsService {
             a.metrics === undefined &&
             a.accepted_by === undefined &&
             a.acceptance_note === undefined &&
-            a.refs === undefined &&
-            !a.takeover;
+            a.refs === undefined;
           if (pointerOnly) {
             const doc = a.doc ?? old.doc;
             const branch = a.branch ?? old.branch;
@@ -470,43 +487,10 @@ export class TaskRecordsService {
               )) &&
             (a.doc === undefined || a.doc === old.doc) &&
             (a.branch === undefined || a.branch === old.branch) &&
-            (a.refs === undefined || same(a.refs, old.refs)) &&
-            !a.takeover
+            (a.refs === undefined || same(a.refs, old.refs))
           )
             return { task: old, changed: false };
           return fail("immutable", "任务已经结束，请新建任务");
-        }
-        const active = ["已接单", "进行中", "待验收"].includes(old.status);
-        const other = active && old.assignee !== a.actor;
-        const accepting = old.status === "待验收" && to === "已验收";
-        if (
-          other &&
-          !accepting &&
-          !a.takeover &&
-          (a.to ||
-            a.summary !== undefined ||
-            a.metrics ||
-            a.doc ||
-            a.branch ||
-            a.refs !== undefined)
-        ) {
-          const history = this.db.events(old.id);
-          let startedAt = old.createdAt;
-          for (let i = history.length - 1; i >= 0; i--) {
-            if (history[i].assignee !== old.assignee) break;
-            startedAt = history[i].at;
-          }
-          return fail(
-            "conflict",
-            `任务正由 ${old.assignee} 执行，请先问用户是否接手`,
-            {
-              current: {
-                assignee: old.assignee,
-                startedAt,
-                summary: old.summary,
-              },
-            },
-          );
         }
         const allowed: Record<string, string[]> = {
           待开始: ["已接单", "搁置"],
@@ -525,14 +509,13 @@ export class TaskRecordsService {
         }
         const metrics = { ...old.metrics, ...a.metrics };
         validateMetrics(metrics);
+        // 执行者只做展示：最后一次把任务推进到执行中状态的 actor。
         const assignee =
           to === "待开始"
             ? null
-            : old.status === "待开始" && to === "已接单"
+            : a.to && ["已接单", "进行中", "待验收"].includes(to)
               ? a.actor
-              : other && a.takeover
-                ? a.actor
-                : old.assignee;
+              : old.assignee;
         const t: RecordTask = {
           ...old,
           status: to,
@@ -548,16 +531,7 @@ export class TaskRecordsService {
         if (same(t, old)) return { task: old, changed: false };
         t.updatedAt = now();
         this.db.putTask(t);
-        event(
-          t,
-          a.actor,
-          other && a.takeover
-            ? "takeover"
-            : to !== old.status
-              ? "status"
-              : "update",
-          old.status,
-        );
+        event(t, a.actor, to !== old.status ? "status" : "update", old.status);
         return { task: t, changed: true };
       }
       if (name === "list_task_records") {

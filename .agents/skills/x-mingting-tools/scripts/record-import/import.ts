@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { basename, resolve } from "node:path";
-import { scanProject, readGitRemote } from "./scan.ts";
+import { scanProject, readGitRemotes } from "./scan.ts";
 
 async function callTool(url: string, name: string, args: object) {
   const response = await fetch(url, {
@@ -47,10 +47,15 @@ async function main() {
     ["-C", resolve(args[0]), "rev-parse", "--show-toplevel"],
     { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
   ).trim();
-  const remote = readGitRemote(root);
+  const remotes = readGitRemotes(root);
+  if (!remotes.length) {
+    process.stderr.write("项目没有远程仓库，请先 git remote add（不需要推送）。\n");
+    process.exitCode = 1;
+    return;
+  }
   const url = args[2] ?? "http://127.0.0.1:60390/mcp";
   const resolved = await callTool(url, "resolve_project", {
-    ...(remote ? { git_remote: remote } : { local_root: root }),
+    git_remotes: remotes,
     name: basename(root),
   });
   const { warnings, ...plan } = scanProject(root, resolved.limits);

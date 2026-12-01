@@ -25,6 +25,7 @@
 | 人工审批   | 自动弹窗、用户与订阅者意见；用户优先，订阅者决定后保留10秒用户窗口；第三方审批置灰            |
 | 恢复与状态 | 心跳租约、顺序幂等回传、进程退出恢复、显式重试；收到通知不等于执行成功                        |
 | 本地持久化 | SQLite 保存任务、运行、审批和有限 ACP 事件；任务通知事件支持重放                              |
+| 任务记录   | MCP 记录项目的事项、任务、状态、摘要和验收结论，按远程仓库识别项目；网页 `/records` 树状展示     |
 
 当前面向可信本机、单用户、单服务实例、全局串行执行。支持本机多 Harness 身份订阅和定向领取。后续范围包括远端 worker、多用户登录/授权、任务依赖 DAG、聊天工作台、模型路由、自动 Git 合并或公网部署。仓库中的网页界面目前为中文；双语切换只针对 README。
 
@@ -207,6 +208,31 @@ data: {"id":42,"type":"task.available","taskId":"<UUID>","createdAt":"<ISO时间
 
 发布任务支持 `approvalTargets: ["subscriber"]`（默认）或 `[]`（用户审批）。网页用复选框展示“订阅者”和置灰的“第三方”。`mcp-mingting-tool` 返回发起方专属的 `approvalSubscription`；发起方保存后，通过 `wait_for_approval` 接收审批、`submit_approval_decision` 提交原始ACP选项。也可使用常驻HTTP SSE。完整接口与规则见 [审批](docs/APPROVALS.md)。
 
+## 任务记录
+
+明庭为各项目记录开发和非开发任务：登记事项（一份 spec）和任务（一份任务文档），记录状态、摘要、产物指标和验收结论。详情留在项目文档里，明庭只存摘要和项目内相对路径。任务执行不经过明庭。
+
+- **项目识别：** 按仓库的远程地址识别项目，不需要推送。agent 把仓库全部 remote 地址（`git config --get-regexp '^remote\..*\.url$'`）传给 `resolve_project`，服务端去掉协议、账号、令牌、端口和 `.git` 后比对。任一地址已登记就是同一项目，新地址并入该项目，因此 GitHub 和 Gitea 指向同一仓库时会合在一起。没有 remote 的仓库不能登记。
+- **状态：** 待开始 → 已接单 → 进行中 → 待验收 → 已验收，未完成可改为搁置；快记创建即已完成。明庭不校验执行者，推进状态的 `actor`（`harness@设备`）成为当前执行者，只用于展示。
+- **文档记号：** 事项 ID 和任务 ID 写在 spec 和任务文档底部，随仓库提交。项目 ID 不在本地保存，每次按远程地址查询。
+
+| MCP 工具                                | 作用                                                         |
+| --------------------------------------- | ------------------------------------------------------------ |
+| `resolve_project`                       | 按远程地址识别或新建项目，返回字段上限 `limits`              |
+| `record_item` / `update_item`           | 登记或更新事项，按「项目 + 文档路径」幂等                    |
+| `record_task` / `update_task_record`    | 登记任务、推进状态、更新摘要、指标和验收结论                 |
+| `list_task_records` / `get_task_record` | 查询未完成任务列表，或读取单个任务的完整记录和事件时间线     |
+| `quick_record`                          | 零散动作快记，不属于项目时记入「杂项」                       |
+| `import_records`                        | 历史导入专用，只补缺、不覆盖                                 |
+
+网页「任务记录」`/records` 按项目 → 事项 → 任务展示，可添加项目并导入历史。字段上限在 `config.yaml` 的 `records` 段配置。
+
+agent 的固定流程（F0–F10）写在 [x-mingting-tools](.agents/skills/x-mingting-tools/SKILL.md)。在本仓库根目录运行 `python3 .agents/skills/x-mingting-tools/scripts/install-codex.py` 可安装到 Codex。在项目所在设备导入历史：
+
+```bash
+node .agents/skills/x-mingting-tools/scripts/record-import/import.ts <项目目录> [--url <MCP 地址>]
+```
+
 ## 可靠性与执行归属
 
 - **持久发布：**任务和通知事件在一个 SQLite 事务中提交，再推送。订阅在发布前或发布后建立均可；无订阅者时任务不丢。
@@ -250,6 +276,6 @@ npm test
 
 ## 服务端源码布局
 
-[`src/server/main.ts`](src/server/main.ts) 启动服务和连接器。`transport/` 接收 Web、MCP、连接器及 DSH 宿主请求。`tasks/` 管理任务、运行和审批。`storage/` 管理 SQLite 与审批回放归档读取。`wakeup/` 调度完成通知并向 Codex 会话投递。`harness/` 选择并运行适配器，ACP 共用实现和各 Harness 的专有映射分开维护。
+[`src/server/main.ts`](src/server/main.ts) 启动服务和连接器。`transport/` 接收 Web、MCP、连接器及 DSH 宿主请求。`tasks/` 管理任务、运行和审批。`storage/` 管理 SQLite 与审批回放归档读取。`wakeup/` 调度完成通知并向 Codex 会话投递。`task-records/` 实现任务记录的 MCP 工具、状态规则和网页接口，`records/` 只保留网页添加项目用的目录选择。`harness/` 选择并运行适配器，ACP 共用实现和各 Harness 的专有映射分开维护。
 
 - 2026-11-06 · 目录调整 · [服务端脚本分组迁移](docs/task/task-server-module-layout.md) · 已完成

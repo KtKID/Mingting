@@ -21,8 +21,6 @@ import { releaseShortRequestSlot } from "./http-middleware.js";
 import { subscriberDecision } from "./subscriber/decision.js";
 import { taskExchange, taskMessage } from "./task-communication.js";
 import { withTaskUrl } from "./task-url.js";
-import { registerRecordTools } from "../records/transport.js";
-import type { ProjectRecords } from "../records/service.js";
 import { registerDiscussionTools } from "../discussions/transport.js";
 import type { DiscussionService } from "../discussions/service.js";
 import { respondToMcp } from "./mcp-http.js";
@@ -32,7 +30,6 @@ export function mcpRouter(
   service: TaskService,
   approvalWaitMs: number,
   readPublisher?: (request: Request, raw: unknown) => HostPublisher,
-  records?: ProjectRecords,
   discussions?: DiscussionService,
   taskRecords?: TaskRecordsService,
 ) {
@@ -43,7 +40,6 @@ export function mcpRouter(
     // 为当前请求创建无会话的 MCP 服务，注册工具并处理请求。
     const mcp = new McpServer({ name: "task-platform-mvp", version: "0.2.0" });
     if (taskRecords) registerTaskRecordTools(mcp, taskRecords);
-    if (records) registerRecordTools(mcp, records);
     if (discussions) registerDiscussionTools(mcp, discussions);
     mcp.registerTool(
       publishTaskToolName,

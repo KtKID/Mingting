@@ -61,7 +61,7 @@ test("普通 MCP 记录在进度视图中展示", async ({ page, baseURL }, test
       outputs.resolve_project.parse(
         await call("resolve_project", {
           name,
-          git_remote: `https://github.com/ktkid/${slug}-${suffix}.git`,
+          git_remotes: [`https://github.com/ktkid/${slug}-${suffix}.git`],
         }),
       ).project;
     const project = await addProject(projectName, "records-smoke");

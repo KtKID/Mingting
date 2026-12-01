@@ -65,9 +65,9 @@ Zod 校验组 ID、非空文本、字段和区间。传区间时 `from` 和 `to`
 
 | 工具                                    | 作用                                                                                            |
 | --------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `resolve_project`                       | 按 `git_remote` 或 `local_root` 识别或新建项目，并返回服务端字段上限 `limits`。                 |
+| `resolve_project`                       | 按 `git_remotes`（仓库全部远程地址）识别或新建项目，新地址并入已有项目，并返回服务端字段上限 `limits`。                 |
 | `record_item` / `update_item`           | 登记或更新事项（一份 spec），同步 `features` 列表、相对路径与归档开关。                         |
-| `record_task` / `update_task_record`    | 登记任务、推进状态（含 `takeover` 接手）、补充摘要、产物指标 `metrics`、验收结论与快记 `refs`。 |
+| `record_task` / `update_task_record`    | 登记任务、推进状态、补充摘要、产物指标 `metrics`、验收结论与快记 `refs`。 |
 | `list_task_records` / `get_task_record` | 只读查询项目未完成任务列表，或按任务 ID 读取完整记录、事项摘要与事件时间线。                    |
 | `quick_record`                          | 零散动作快记（创建即已完成），未归属项目时自动记入「杂项」。                                    |
 | `import_records`                        | 历史导入脚本批量补缺用，不覆盖已有记录。                                                        |

@@ -62,23 +62,23 @@ export function taskRecordsBrowserRouter(
             config.importerPath,
           );
       const scanner = await import(pathToFileURL(modulePath).href);
-      const remote: string | null = await scanner.readGitRemote(root);
+      const remotes: string[] = await scanner.readGitRemotes(root);
+      if (!remotes.length)
+        throw new AppError(400, "项目没有远程仓库，请先添加 remote");
       if (input.projectId) {
-        const selected = service.projectIdentity(input.projectId);
-        const key = remote ? normalizeRemote(remote) : `local:${root}`;
-        if (!selected || selected !== key)
+        const selected = service.projectRemotes(input.projectId);
+        const keys = remotes.map(normalizeRemote);
+        if (!selected || !selected.some((k) => keys.includes(k)))
           throw new AppError(400, "所选目录与目标项目不一致");
       }
       const { items, tasks, warnings } = await scanner.scanProject(
         root,
         service.numericLimits(),
       );
-      const result = service.call(
-        "resolve_project",
-        remote
-          ? { git_remote: remote, name: basename(root) }
-          : { local_root: root, name: basename(root) },
-      ) as { project: { id: string } };
+      const result = service.call("resolve_project", {
+        git_remotes: remotes,
+        name: basename(root),
+      }) as { project: { id: string } };
       const receipt = service.call("import_records", {
         project_id: result.project.id,
         plan: { items, tasks },
