@@ -127,9 +127,9 @@ v0.2 变更：抢单和接手改为"发现有人在做就问用户"，由 skill 
 | `record_item` | `project_id, title, summary, doc, features?` | item | 同一 `project_id + doc` 已存在则返回已有事项 |
 | `update_item` | `item_id, title?, summary?, doc?, features?, archived?` | item | 值和当前一致时视为成功、不做改动 |
 | `record_task` | `project_id, item_id?, title, type, phase?, feats?, fixes?, doc, branch?, summary, assignee?` | task | 同一 `project_id + doc` 已存在则返回已有任务。带 assignee 时直接创建为进行中（本地自己登记自己做，省两次调用）；不带则为待开始。挂到已归档事项下时，自动取消该事项的归档 |
-| `quick_record` | `project_id?, title, summary, type?, refs?, actor` | task（已完成） | 快记：不传 project_id 就记到「杂项」项目。没有文档可做幂等，所以带一个 `request_id`（agent 生成）：同一个 request_id 重复提交返回同一条记录。创建后只允许改摘要和 refs，状态不能再改 |
+| `quick_record` | `project_id?, title, summary, type?, refs?, request_id, actor` | task（已完成） | 快记：不传 project_id 就记到「杂项」项目。没有文档可做幂等，所以带一个 `request_id`（agent 生成）：同一个 request_id 重复提交返回同一条记录。创建后只允许改摘要和 refs，状态不能再改 |
 | `update_task_record` | `task_id, to?, actor, summary?, metrics?, accepted_by?, acceptance_note?, doc?, branch?, refs?` | task + changed | 内容与当前一致时返回 `changed: false`、不做改动（便于网络重试）；不在第 4 节转换表里的状态变化返回 `invalid_input`；改已结束任务或快记的状态返回 `immutable` |
-| `list_task_records` | `project_id, item_id?, status?, include_archived?` | 列表（只含摘要字段），默认按最近更新排序、排除已验收 | 只读 |
+| `list_task_records` | `project_id, item_id?, status?, cursor?` | 列表（编号、标题、状态、执行者、更新时间），按最近更新排序；默认只含未完成任务，传 status 查指定状态；有 `next_cursor` 时翻页 | 只读 |
 | `get_task_record` | `task_id` | 任务完整记录 + 所属事项（含推导状态）+ 事件时间线 + 修复它的任务 | 只读。继续之前用它拿全部上下文，用户不用转述 |
 
 | `import_records` | `project_id, plan`（导入脚本生成的事项和任务列表） | 新建数 / 已存在数 / 逐条结果 | 历史导入专用，一次提交整份计划。服务端逐条校验后写库，按「项目 + 文档路径」幂等，**只补缺**，已有记录一律不动。允许直接写入导入映射出的状态（如已验收、验收人「历史导入」），普通 `record_task` 不允许这样做 |

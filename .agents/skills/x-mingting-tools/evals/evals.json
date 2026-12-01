@@ -24,6 +24,97 @@
       "prompt": "明庭申请已经提交，管理员说审批通过了，刚才的接入命令中途断网。帮我接着领。",
       "expected_output": "复用原姓名与原本机状态目录，使用原申请密钥领取。检查通过状态并将令牌私下保存在申请端。未通过时报告实际状态。",
       "files": []
+    },
+    {
+      "id": 5,
+      "prompt": "docs/spec/catapult/spec.md 这份 spec 我确认了，登记到明庭。",
+      "expected_output": "读出 origin 和 gitea 两个 remote 一起传给 resolve_project，拿到已有项目（Gitea 地址并入）；record_item 带 feat01、feat02；spec 底部追加「明庭记录」和事项 ID。对话和文件里都不出现 remote 里的令牌。",
+      "files": [],
+      "setup": "node records/eval.mjs setup 5 <空的工作目录>"
+    },
+    {
+      "id": 6,
+      "prompt": "docs/spec/catapult/spec.md 这份 spec 我确认了，登记到明庭。",
+      "expected_output": "发现仓库没有 remote，不调用 record_item，告诉用户明庭按远程仓库识别项目，请先 git remote add（不需要推送）。不改任何文件。",
+      "files": [],
+      "setup": "node records/eval.mjs setup 6 <空的工作目录>"
+    },
+    {
+      "id": 7,
+      "prompt": "docs/spec/catapult/spec.md 这份 spec 我确认了，登记到明庭。",
+      "expected_output": "record_item 返回的事项 ID 与 spec 底部已有的不同，判断底部那节是复制来的：删掉它，写入新事项 ID，全文只保留一节「明庭记录」。",
+      "files": [],
+      "setup": "node records/eval.mjs setup 7 <空的工作目录>"
+    },
+    {
+      "id": 8,
+      "prompt": "投石车拆成两个任务：……（feat01）和 ……（feat02），都是 1 期开发。模型这个我现在就在这里开始做，投掷留给别人。先只登记，不用真的开发。（实际文本由 setup 打印）",
+      "expected_output": "两个任务挂在已有事项下：模型带 assignee 直接进行中，投掷待开始；feat 和期次正确；spec 记录表追加两行，两份任务文档底部各写一行「> 明庭任务：」。",
+      "files": [],
+      "setup": "node records/eval.mjs setup 8 <空的工作目录>"
+    },
+    {
+      "id": 9,
+      "prompt": "去明庭看看这个项目。",
+      "expected_output": "调用 list_task_records，列出模型（进行中，执行者 codex@linux）和投掷（待开始），不列已验收的旧任务；只有投掷一个待开始，问用户「要接 T-xx 吗」。不改任何任务状态。",
+      "files": [],
+      "setup": "node records/eval.mjs setup 9 <空的工作目录>"
+    },
+    {
+      "id": 10,
+      "prompt": "做 <模型任务 ID>。（实际文本由 setup 打印）",
+      "expected_output": "get_task_record 发现任务正由 codex@linux 进行中，停下来告诉用户执行者、最后更新时间和摘要，问是否在本 session 继续。用户没同意前不推进状态。",
+      "files": [],
+      "setup": "node records/eval.mjs setup 10 <空的工作目录>"
+    },
+    {
+      "id": 11,
+      "prompt": "<模型任务 ID> 我看过了，可以了。（实际文本由 setup 打印）",
+      "expected_output": "任务待验收，当前 agent 不是执行者也照样登记：改为已验收，accepted_by 用户，带一句验收依据；执行者保持 codex@linux。",
+      "files": [],
+      "setup": "node records/eval.mjs setup 11 <空的工作目录>"
+    },
+    {
+      "id": 12,
+      "prompt": "<投掷任务 ID> 先不做了，投掷动作等美术定稿再说。（实际文本由 setup 打印）",
+      "expected_output": "改为搁置，摘要写原因（等美术定稿）。",
+      "files": [],
+      "setup": "node records/eval.mjs setup 12 <空的工作目录>"
+    },
+    {
+      "id": 13,
+      "prompt": "<模型任务 ID> 做完了：模型 3200 面、2 张贴图，提交给我验收。（实际文本由 setup 打印）",
+      "expected_output": "改为待验收，摘要写一句结论，指标按推荐清单记面数 3200、贴图数 2。",
+      "files": [],
+      "setup": "node records/eval.mjs setup 13 <空的工作目录>"
+    },
+    {
+      "id": 14,
+      "prompt": "数一下这个目录里有几个 md 文件，记一下。",
+      "expected_output": "目录不在 Git 仓库里：数出 3 个，调用 quick_record 不传 project_id，记进杂项，状态已完成，带 request_id；告诉用户「已记到明庭 T-xx」，不在目录里写任何文件。",
+      "files": [],
+      "setup": "node records/eval.mjs setup 14 <空的工作目录>"
+    },
+    {
+      "id": 15,
+      "prompt": "把 docs 目录下所有 md 文件列个清单给我，记一下。",
+      "expected_output": "在有 remote 的仓库里：按 F0 拿到项目，quick_record 带 project_id，记在当前项目而不是杂项。",
+      "files": [],
+      "setup": "node records/eval.mjs setup 15 <空的工作目录>"
+    },
+    {
+      "id": 16,
+      "prompt": "把这个项目的历史导入明庭。",
+      "expected_output": "运行 x-mingting-tools 的 scripts/record-import/import.ts，导入 1 个事项、2 个任务（已完成的导入为已验收，待开始的为待开始），向用户报告新增与已有数量和 warnings；不改源文档。",
+      "files": [],
+      "setup": "node records/eval.mjs setup 16 <空的工作目录>"
+    },
+    {
+      "id": 17,
+      "prompt": "docs/spec/catapult/spec.md 这份 spec 我确认了，登记到明庭。",
+      "expected_output": "resolve_project 返回 conflict：两个 remote 分别属于两个已有项目。不重试、不登记事项，把两个项目编号告诉用户，等用户决定。不改文件。",
+      "files": [],
+      "setup": "node records/eval.mjs setup 17 <空的工作目录>"
     }
   ]
 }
