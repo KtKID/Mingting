@@ -557,3 +557,59 @@ test("原生扫描任务正文并跳过缺少锚点或路径的链接", async ()
   assert.equal(plan.tasks[0].summary, "第一行正文第二行正文");
   assert.deepEqual(plan.tasks[0].feats, []);
 });
+
+test("导入脚本在目录名超过 50 字时截断项目名，不触发上限错误", async (t) => {
+  const { createServer } = await import("node:http");
+  const { execFileSync, spawn } = await import("node:child_process");
+  const { createPlatform } = await import("../src/server/transport/http.js");
+  const storage = makeTempDir("long-name-storage");
+  const repo = join(makeTempDir("long-name-parent"), "p".repeat(60));
+  mkdirSync(join(repo, "docs/spec/demo"), { recursive: true });
+  writeFileSync(join(repo, "docs/spec/demo/spec.md"), "# 规格\n");
+  execFileSync("git", ["init", "-q", repo]);
+  execFileSync("git", [
+    "-C",
+    repo,
+    "remote",
+    "add",
+    "origin",
+    "https://github.com/example/long-name.git",
+  ]);
+  const platform = createPlatform({
+    dbPath: join(storage, "db"),
+    workspace: storage,
+    mode: "fake",
+  });
+  const server = createServer(platform.app);
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const address = server.address();
+  t.after(async () => {
+    await platform.service.close();
+    server.closeAllConnections();
+    await new Promise<void>((r) => server.close(() => r()));
+    platform.store.close();
+  });
+  const importer = join(
+    process.cwd(),
+    ".agents/skills/x-mingting-tools/scripts/record-import/import.ts",
+  );
+  const out = await new Promise<string>((resolveOut, rejectOut) => {
+    const child = spawn(
+      process.execPath,
+      [importer, repo, "--url", `http://127.0.0.1:${address.port}/mcp`],
+      { encoding: "utf8" },
+    );
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (d) => (stdout += d));
+    child.stderr.on("data", (d) => (stderr += d));
+    child.on("close", (code) =>
+      code === 0 ? resolveOut(stdout) : rejectOut(new Error(stderr || `exit ${code}`)),
+    );
+  });
+  assert.equal(JSON.parse(out).items.created, 1);
+  assert.equal(
+    platform.store.taskRecords.projects().find((p) => p.id !== "P-misc")?.name,
+    "p".repeat(49) + "…",
+  );
+});
