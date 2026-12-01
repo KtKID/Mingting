@@ -5,9 +5,16 @@ import { createPlatform } from "./transport/http.js";
 import { runtime, executableHarnessSchema } from "./harness/runtime.js";
 import { configuredCodexWakeups } from "./wakeup/codex-wakeup.js";
 import { configuredWakeupHosts } from "./transport/host-wakeup.js";
+import {
+  configuredDiscussionMcp,
+  createDiscussionMcpApp,
+} from "./discussions/remote-mcp.js";
 const port = Number(process.env.PORT ?? 60390);
 if (!Number.isInteger(port) || port < 60001 || port > 65535)
   throw new Error("PORT 必须在 60001–65535 之间");
+const discussionMcp = configuredDiscussionMcp();
+if (discussionMcp?.port === port)
+  throw new Error("讨论 MCP 与任务台需要不同的监听端口");
 const config = runtime();
 const wakeupDelivery = await configuredCodexWakeups();
 if (wakeupDelivery)
@@ -20,9 +27,21 @@ const platform = createPlatform({
   wakeupHosts: configuredWakeupHosts(),
 });
 const server = createServer(platform.app);
-server.requestTimeout = 30000;
-server.headersTimeout = 10000;
-server.timeout = 30000;
+const httpServers = [server];
+if (discussionMcp) {
+  const discussionServer = createServer(
+    createDiscussionMcpApp(platform.discussions, discussionMcp),
+  );
+  httpServers.push(discussionServer);
+  discussionServer.listen(discussionMcp.port, "127.0.0.1", () => {
+    console.log(`讨论 MCP http://127.0.0.1:${discussionMcp.port}/mcp`);
+  });
+}
+for (const listener of httpServers) {
+  listener.requestTimeout = 30000;
+  listener.headersTimeout = 10000;
+  listener.timeout = 30000;
+}
 const children: ReturnType<typeof spawn>[] = [];
 let stopping = false;
 server.listen(port, "127.0.0.1", () => {
@@ -73,12 +92,17 @@ async function stop() {
   stopping = true;
   await platform.service.close();
   for (const child of children) child.kill("SIGTERM");
-  server.close(() => {
-    // 监听器关闭后释放 SQLite 连接并退出进程。
-    platform.store.close();
-    process.exit(0);
-  });
-  server.closeIdleConnections();
+  await Promise.all(
+    httpServers.map(
+      (listener) =>
+        new Promise<void>((resolve) => {
+          listener.close(() => resolve());
+          listener.closeIdleConnections();
+        }),
+    ),
+  );
+  platform.store.close();
+  process.exit(0);
 }
 process.once("SIGINT", /* 收到中断信号时开始关闭服务。 */ () => void stop());
 process.once("SIGTERM", /* 收到终止信号时开始关闭服务。 */ () => void stop());

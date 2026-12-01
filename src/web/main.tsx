@@ -2,6 +2,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import {
+  lazy,
+  Suspense,
   useEffect,
   useRef,
   useState,
@@ -35,6 +37,11 @@ import { ApprovalCard } from "./approval-card";
 import { PageNav } from "./page-nav";
 import { ProjectRecordsPage } from "./project-records";
 import { TopicDiscussionsPage } from "./topic-discussions";
+
+// 3D 城市页按需加载，避免把 three.js 带进任务台主包
+const CityPage = lazy(() =>
+  import("../city3d/CityPage").then((m) => ({ default: m.CityPage })),
+);
 
 const viewParams = new URLSearchParams(window.location.search);
 if (viewParams.get("theme") === "light")
@@ -1486,6 +1493,10 @@ createRoot(document.getElementById("root")!).render(
     <ProjectRecordsPage />
   ) : path === "/discussions" || path === "/discussions/" ? (
     <TopicDiscussionsPage />
+  ) : path === "/city" ? (
+    <Suspense fallback={<div className="loading">载入城市…</div>}>
+      <CityPage />
+    </Suspense>
   ) : (
     <App />
   ),
