@@ -91,3 +91,5 @@
 - 浏览器验收与截图（Web 或界面改动）：[browser-T33.md](task-records-global-search-evidence/browser-T33.md) · [全局搜索命中](task-records-global-search-evidence/screenshot-global-search.png) · [回车直达详情](task-records-global-search-evidence/screenshot-global-search-detail.png)
 - 文档同步：`docs/spec/task-records/spec.md` 中 `feat07 场景4` 与变更记录已同步为已验收，双向链接有效。
 - 交付状态：验收通过 · 功能检查通过（P0 ×0 · P1 ×0 · P2 ×0，3 项 P2 建议已全部补齐）
+
+> 明庭任务：T-cccbd3ce-f2ed-4644-9c49-213d7fed05a4 · 事项 I-a402dfca-3ee1-4753-a4df-2759cbdf631e · feat07 · 开始 2026-12-01
