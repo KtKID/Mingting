@@ -11,7 +11,9 @@ export function normalizeRemote(value: string): string {
     path = rest.slice(slash + 1).split(/[?#]/, 1)[0];
   } else {
     const match = /^(?:[^@/]+@)?([^:/]+):(.+)$/.exec(raw);
-    if (!match) throw new Error("无法解析远程地址");
+    // 单个字母的「主机」是 Windows 盘符（C:/repos/foo），属于本机路径。
+    if (!match || /^[a-z]$/i.test(match[1]) || match[2].includes("\\"))
+      throw new Error("无法解析远程地址");
     host = match[1];
     path = match[2];
   }

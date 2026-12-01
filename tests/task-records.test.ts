@@ -61,6 +61,7 @@ test("任务记录 MCP：登记、状态、接手、快记与存储约束", asyn
       "ssh://git@gitea.home:2222/ktkid/foo.git",
       "https://github.com/KtKID/foo.git",
       "/backup/foo.git",
+      "C:/backup/foo",
     ],
   });
   assert.equal(withGitea.structuredContent.project.id, project.id);
@@ -310,6 +311,16 @@ test("任务记录 MCP：登记、状态、接手、快记与存储约束", asyn
     ["record_task", { ...args, doc: "../outside" }, "invalid_input"],
     ["record_task", { ...args, doc: "C:\\outside" }, "invalid_input"],
     ["record_task", { ...args, doc: "docs//alias" }, "invalid_input"],
+    // 不可配置的字段上限。
+    ["record_task", { ...args, doc: "cap-type", type: "类".repeat(21) }, "limit_exceeded"],
+    ["record_task", { ...args, doc: "cap-branch", branch: "b".repeat(201) }, "limit_exceeded"],
+    ["record_task", { ...args, doc: `${"d/".repeat(150)}x` }, "limit_exceeded"],
+    [
+      "record_task",
+      { ...args, doc: "cap-feats", feats: Array.from({ length: 101 }, (_, i) => `f${i}`) },
+      "limit_exceeded",
+    ],
+    ["record_task", { ...args, doc: "cap-feat", feats: ["f".repeat(41)] }, "limit_exceeded"],
     ["record_task", { ...args, doc: "other", actor: "wrong" }, "invalid_input"],
     [
       "update_task_record",
@@ -630,7 +641,8 @@ test("任务记录 MCP：登记、状态、接手、快记与存储约束", asyn
   assert.equal(movedDetail.structuredContent.events.at(-1).kind, "update");
   assert.equal(movedDetail.structuredContent.events.at(-2).to, "已验收");
   const itemDetail = await call("get_task_record", { task_id: task.id });
-  assert.equal(itemDetail.structuredContent.item.status, "待开始");
+  // 一个已验收、一个待开始，事项算进行中。
+  assert.equal(itemDetail.structuredContent.item.status, "进行中");
   const completedItem = (
     await call("record_item", {
       project_id: project.id,

@@ -396,7 +396,16 @@ test("正式 CLI 接收 SSE 工具响应并处理远端失败", async (t) => {
     const request = JSON.parse(body);
     calls.push(request.params.name);
     res.setHeader("content-type", "text/event-stream");
-    const result = fail
+    const result = fail === "limit"
+      ? {
+          isError: true,
+          structuredContent: {
+            code: "limit_exceeded",
+            message: "summary 超过上限 500，请缩短",
+          },
+          content: [{ type: "text", text: "private remote failure" }],
+        }
+      : fail
       ? {
           isError: true,
           content: [{ type: "text", text: "private remote failure" }],
@@ -452,6 +461,12 @@ test("正式 CLI 接收 SSE 工具响应并处理远端失败", async (t) => {
     "import_records",
     "resolve_project",
   ]);
+  // 明庭的结构化错误原样给出错误码和说明。
+  fail = "limit";
+  const limited = await run();
+  assert.equal(limited.code, 1);
+  assert.match(limited.stderr, /resolve_project 返回 limit_exceeded：summary 超过上限 500/);
+  assert.doesNotMatch(limited.stderr, /private remote failure/);
 });
 
 test("功能正文链接越界、断链和符号链接均不读取", () => {

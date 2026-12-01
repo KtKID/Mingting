@@ -10,6 +10,19 @@ import { TaskRecordsStore } from "../storage/task-records-store.js";
 import { normalizeRemote } from "./remote.js";
 
 type Name = keyof typeof inputs;
+/** 字符数上限；摘要、标题等可配置的上限在 config.yaml 的 records 段。 */
+const FIELD_CAPS: Record<string, number> = {
+  type: 20,
+  branch: 200,
+  doc: 300,
+  itemDoc: 300,
+  name: 50,
+  request_id: 100,
+  accepted_by: 50,
+  git_remotes: 500,
+};
+const LIST_CAP = { count: 100, chars: 40 };
+
 export class RecordError extends Error {
   constructor(
     public code: string,
@@ -141,6 +154,23 @@ export class TaskRecordsService {
         check("metric_value", v, this.limits.metricValueMaxChars);
       }
     };
+    // 不随配置变化的字段上限，防止超长内容进库。
+    const checkFields = (row: any) => {
+      for (const [field, max] of Object.entries(FIELD_CAPS)) {
+        const v = row[field];
+        for (const x of Array.isArray(v) ? v : [v]) check(field, x, max);
+      }
+      for (const field of ["feats", "features"])
+        if (row[field]) {
+          if (row[field].length > LIST_CAP.count)
+            fail("limit_exceeded", `${field} 超过上限 ${LIST_CAP.count}`, {
+              field,
+              max: LIST_CAP.count,
+            });
+          for (const x of row[field]) check(field, x, LIST_CAP.chars);
+        }
+    };
+    checkFields(a);
     if (a.metrics) {
       a.metrics = Object.fromEntries(
         Object.entries(a.metrics).map(([k, v]) => [k, String(v)]),
@@ -159,6 +189,7 @@ export class TaskRecordsService {
             fail("invalid_input", "doc 需要规范的项目内相对路径");
         check("title", row.title, this.limits.titleMaxChars);
         check("summary", row.summary, this.limits.summaryMaxChars);
+        checkFields(row);
         if (row.metrics) {
           row.metrics = Object.fromEntries(
             Object.entries(row.metrics).map(([k, v]) => [k, String(v)]),
@@ -567,15 +598,13 @@ export class TaskRecordsService {
       const related = item
         ? this.db.tasks(t.projectId).filter((x) => x.itemId === item.id)
         : [];
-      const status = related.some((x) =>
-        ["已接单", "进行中", "待验收"].includes(x.status),
-      )
-        ? "进行中"
-        : related.some((x) => x.status === "待开始")
-          ? "待开始"
-          : related.length
-            ? "已完成"
-            : "待开始";
+      // 没有任务或全部待开始 → 待开始；全部已验收或搁置 → 已完成；其余 → 进行中。
+      const ended = (x: RecordTask) => ["已验收", "搁置"].includes(x.status);
+      const status = related.every((x) => x.status === "待开始")
+        ? "待开始"
+        : related.every(ended)
+          ? "已完成"
+          : "进行中";
       return {
         task: t,
         item: item ? { ...item, status } : null,
