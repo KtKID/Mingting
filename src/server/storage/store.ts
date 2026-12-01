@@ -1,6 +1,10 @@
 import { DatabaseSync } from "node:sqlite";
 import { TaskRecordsStore } from "./task-records-store.js";
 import {
+  discussionAccessApplicationSchema,
+  type DiscussionAccessApplication,
+} from "../../shared/discussion-access.js";
+import {
   discussionGroupSchema,
   discussionMessageSchema,
   discussionPostReceiptSchema,
@@ -56,6 +60,13 @@ import {
 } from "../../shared/host-wakeup.js";
 /** 生成用于持久化的 UTC 时间戳。 */
 const now = () => new Date().toISOString();
+const storedDiscussionApplicationSchema =
+  discussionAccessApplicationSchema.pick({
+    applicationId: true,
+    name: true,
+    status: true,
+    claimedAt: true,
+  });
 const storedWakeupTargetSchema = wakeupTargetSchema.or(
   hostWakeupTargetSchema
     .extend({ originTurn: publisherTurnSchema.optional() })
@@ -196,6 +207,26 @@ export class Store {
         created_at TEXT NOT NULL,
         PRIMARY KEY (group_id, seq)
       );
+      CREATE TABLE IF NOT EXISTS discussion_access_invites (
+        application_id TEXT PRIMARY KEY NOT NULL,
+        invite_digest TEXT NOT NULL UNIQUE,
+        expires_at TEXT NOT NULL,
+        name TEXT,
+        applied_at TEXT,
+        token_digest TEXT UNIQUE,
+        revoked_at TEXT
+      );
+      CREATE TABLE IF NOT EXISTS discussion_access_applications (
+        application_id TEXT PRIMARY KEY NOT NULL,
+        request_key_digest TEXT NOT NULL UNIQUE,
+        name TEXT NOT NULL,
+        applied_at TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected', 'revoked')),
+        claimed_at TEXT,
+        token_digest TEXT UNIQUE
+      );
+      CREATE INDEX IF NOT EXISTS discussion_access_pending
+        ON discussion_access_applications (status) WHERE status = 'pending';
       CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, task_id TEXT REFERENCES tasks(id), data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS approvals (id TEXT PRIMARY KEY, run_id TEXT REFERENCES runs(id), data TEXT NOT NULL);
@@ -1023,6 +1054,111 @@ export class Store {
           content: JSON.parse(String(row.content)),
         }),
       );
+  }
+
+  pendingDiscussionApplicationCount() {
+    return Number(
+      this.db
+        .prepare(
+          "SELECT COUNT(*) AS count FROM discussion_access_applications WHERE status = 'pending'",
+        )
+        .get()?.count,
+    );
+  }
+
+  insertDiscussionApplication(
+    applicationId: string,
+    name: string,
+    requestKeyDigest: string,
+  ) {
+    this.db
+      .prepare(
+        `
+      INSERT INTO discussion_access_applications
+        (application_id, name, request_key_digest, applied_at, status)
+      VALUES (?, ?, ?, ?, 'pending')
+    `,
+      )
+      .run(applicationId, name, requestKeyDigest, now());
+  }
+
+  discussionApplicationByKey(requestKeyDigest: string) {
+    const row = this.db
+      .prepare(
+        `
+      SELECT application_id AS applicationId, name, status, claimed_at AS claimedAt
+      FROM discussion_access_applications WHERE request_key_digest = ?
+    `,
+      )
+      .get(requestKeyDigest);
+    return row && storedDiscussionApplicationSchema.parse(row);
+  }
+
+  discussionApplicationStatus(applicationId: string) {
+    const row = this.db
+      .prepare(
+        "SELECT status FROM discussion_access_applications WHERE application_id = ?",
+      )
+      .get(applicationId);
+    return (
+      row && discussionAccessApplicationSchema.shape.status.parse(row.status)
+    );
+  }
+
+  setDiscussionApplicationStatus(
+    applicationId: string,
+    status: DiscussionAccessApplication["status"],
+  ) {
+    this.db
+      .prepare(
+        "UPDATE discussion_access_applications SET status = ? WHERE application_id = ?",
+      )
+      .run(status, applicationId);
+  }
+
+  claimDiscussionApplication(applicationId: string, tokenDigest: string) {
+    this.db
+      .prepare(
+        `
+      UPDATE discussion_access_applications SET claimed_at = ?, token_digest = ?
+      WHERE application_id = ?
+    `,
+      )
+      .run(now(), tokenDigest, applicationId);
+  }
+
+  discussionCredentialStatus(tokenDigest: string) {
+    const row = this.db
+      .prepare(
+        `
+        SELECT CASE WHEN status = 'approved' THEN 'issued' ELSE 'revoked' END AS verdict
+        FROM discussion_access_applications WHERE token_digest = ?
+        UNION ALL SELECT 'revoked' AS verdict FROM discussion_access_invites WHERE token_digest = ?
+        LIMIT 1
+      `,
+      )
+      .get(tokenDigest, tokenDigest);
+    return row && (row.verdict === "issued" ? "issued" : "revoked");
+  }
+
+  discussionApplications() {
+    return this.db
+      .prepare(
+        `
+      SELECT * FROM (
+        SELECT application_id AS applicationId, name, applied_at AS appliedAt,
+               status, claimed_at AS claimedAt
+        FROM discussion_access_applications
+        UNION ALL
+        SELECT application_id AS applicationId, name, applied_at AS appliedAt,
+               'revoked' AS status, applied_at AS claimedAt
+        FROM discussion_access_invites WHERE applied_at IS NOT NULL
+      )
+      ORDER BY status = 'pending' DESC, appliedAt DESC, applicationId
+    `,
+      )
+      .all()
+      .map((row) => discussionAccessApplicationSchema.parse(row));
   }
 
   /** 项目记录独立存储，保持执行任务、事件和唤醒数据原样。 */

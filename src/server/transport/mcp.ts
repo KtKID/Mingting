@@ -2,7 +2,6 @@ import { registerTaskRecordTools } from "../task-records/transport.js";
 import type { TaskRecordsService } from "../task-records/service.js";
 import { Router, type Request } from "express";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import {
   publisherContextKey,
   taskCommandDescription,
@@ -26,6 +25,7 @@ import { registerRecordTools } from "../records/transport.js";
 import type { ProjectRecords } from "../records/service.js";
 import { registerDiscussionTools } from "../discussions/transport.js";
 import type { DiscussionService } from "../discussions/service.js";
+import { respondToMcp } from "./mcp-http.js";
 
 /** 提供 MCP 工具，并为每个请求组装独立的 MCP 传输。 */
 export function mcpRouter(
@@ -364,17 +364,7 @@ export function mcpRouter(
         }
       },
     );
-    const transport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-      enableJsonResponse: true,
-    });
-    res.once("close", () => {
-      // 响应关闭时释放本次请求的 MCP 传输和服务。
-      void transport.close();
-      void mcp.close();
-    });
-    await mcp.connect(transport);
-    await transport.handleRequest(req, res, req.body);
+    await respondToMcp(mcp, req, res);
   });
   router.all(
     "/mcp",

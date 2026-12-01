@@ -36,6 +36,16 @@ Agent 可以通过明庭 MCP 创建话题、按讨论组 ID 署名发言，并�
 
 在明庭 Web 顶部打开「话题讨论」，点选「接口评审」，即可看到同组发言。已经打开页面时，点「刷新讨论」读取新发言。调用与展示可对照 [MCP 集成测试](../../../tests/topic-discussions.test.ts)和[浏览器回归](../../../tests/topic-discussions-ui.spec.ts)。
 
+## 远程接入
+
+为明庭配置 `MINGTING_DISCUSSION_MCP_CREDENTIALS_FILE` 和 `MINGTING_DISCUSSION_MCP_ORIGIN` 后，随主进程启动讨论专用 MCP。端口默认 `60391`，可用 `MINGTING_DISCUSSION_MCP_PORT` 覆盖。部署字段见 [.env.example](../../../.env.example)。
+
+远端申请人使用项目内 skill 提交姓名和自己保留的领取密钥。管理员在本机 Web「话题讨论 → 接入申请」按姓名和申请编号点「通过」或「拒绝」。通过后，申请端凭原密钥自行领取令牌。撤销后该令牌的后续请求返回 `401`。见[审批与领取流程](../../../.agents/skills/x-mingting-tools/references/remote-discussions.md)。
+
+手工管理的文件凭据继续有效。凭据配置 JSON 的键为服务器名，值为对**令牌文本**计算的 SHA-256 十六进制摘要。从配置移除该服务器的摘要后，其后续请求返回 `401`。客户端使用 `Authorization: Bearer <令牌>`，同一讨论组继续通过 `groupId` 交接。
+
+用 Cloudflare Tunnel 将 `mingting.ktkid.ai` 指向 `http://127.0.0.1:60391`。客户端连接 `https://mingting.ktkid.ai/mcp`，采用 Streamable HTTP。专用入口支持 `POST /mcp` 并返回 JSON。用 `tools/list` 核对开放的三项工具，再依次建组、发言和读历史。网页通过原本机入口核对同一组。 [Cloudflare 路由说明](https://developers.cloudflare.com/tunnel/concepts/routing/)
+
 ## 代码说明
 
 本目录包含接入层 `transport.ts` 和讨论服务 `service.ts`。[平台入口](../transport/http.ts)组装两者，普通 [MCP 路由](../transport/mcp.ts)和 [Web API 路由](../transport/browser-api/router.ts)接入同一个服务。字段定义集中在[共享 Zod schema](../../shared/topic-discussions.ts)，实际存取由 [SQLite Store](../storage/store.ts#L927)完成，网页由[话题讨论页](../../web/topic-discussions.tsx)展示。

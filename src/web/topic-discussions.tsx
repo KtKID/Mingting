@@ -7,6 +7,7 @@ import {
 } from "../shared/topic-discussions";
 import { bootstrapSchema } from "../shared/protocol";
 import { readApi } from "./browser-api";
+import { DiscussionAccessPanel } from "./discussion-access";
 import { PageNav } from "./page-nav";
 import "./topic-discussions.css";
 
@@ -88,7 +89,9 @@ export function TopicDiscussionsPage() {
   const [index, setIndex] = useState<{
     groups: DiscussionGroup[];
     revision: number;
+    csrf: string;
   }>();
+  const [showAccess, setShowAccess] = useState(false);
   const [selectedId, setSelectedId] = useState<string>();
   const [revision, setRevision] = useState(0);
   const [error, setError] = useState("");
@@ -99,9 +102,11 @@ export function TopicDiscussionsPage() {
     const { signal } = controller;
     setError("");
     readApi("/api/bootstrap", bootstrapSchema, { signal })
-      .then(() => readApi("/api/discussions", discussionListSchema, { signal }))
-      .then((groups) => {
-        if (!signal.aborted) setIndex({ groups, revision });
+      .then(async ({ csrf }) => {
+        const groups = await readApi("/api/discussions", discussionListSchema, {
+          signal,
+        });
+        if (!signal.aborted) setIndex({ groups, revision, csrf });
       })
       .catch((failure: unknown) => {
         if (!signal.aborted) setError(errorMessage(failure));
@@ -120,13 +125,24 @@ export function TopicDiscussionsPage() {
       <main className="discussion-workspace">
         <div className="discussion-heading">
           <h1>话题讨论</h1>
-          <button
-            type="button"
-            onClick={() => setRevision((value) => value + 1)}
-          >
-            刷新讨论
-          </button>
+          <div className="discussion-actions">
+            <button
+              type="button"
+              aria-expanded={showAccess}
+              disabled={!index}
+              onClick={() => setShowAccess((value) => !value)}
+            >
+              接入申请
+            </button>
+            <button
+              type="button"
+              onClick={() => setRevision((value) => value + 1)}
+            >
+              刷新讨论
+            </button>
+          </div>
         </div>
+        {showAccess && index && <DiscussionAccessPanel csrf={index.csrf} />}
         {error && (
           <p role="alert" className="discussion-status">
             {error}

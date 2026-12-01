@@ -11,7 +11,10 @@ export function releaseShortRequestSlot(response: Response) {
 }
 
 /** 为一个平台实例校验本机请求、管理并发名额并设置安全头。 */
-export function localHttpGuard(frameAncestor?: string): RequestHandler {
+export function localHttpGuard(
+  frameAncestor?: string,
+  publicOrigin?: URL,
+): RequestHandler {
   let inflight = 0;
   return (req, res, next) => {
     // 限制本机来源与并发数，并给响应设置浏览器安全头。
@@ -19,16 +22,18 @@ export function localHttpGuard(frameAncestor?: string): RequestHandler {
     const localPort = req.socket.localPort;
     const hosts = [`127.0.0.1:${localPort}`, `localhost:${localPort}`];
     const host = req.headers.host;
+    const origin =
+      host && hosts.includes(host)
+        ? `http://${host}`
+        : publicOrigin && host === publicOrigin.host
+          ? publicOrigin.origin
+          : undefined;
     if (
       !["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(address ?? "") ||
-      !host ||
-      !hosts.includes(host)
+      !origin
     )
       return res.status(403).json({ error: "仅允许可信本机 Host" });
-    if (
-      req.headers.origin !== undefined &&
-      req.headers.origin !== `http://${host}`
-    )
+    if (req.headers.origin !== undefined && req.headers.origin !== origin)
       return res.status(403).json({ error: "请求 Origin 无效" });
     if (req.headers["sec-fetch-site"] === "cross-site")
       return res.status(403).json({ error: "拒绝跨站请求" });

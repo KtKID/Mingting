@@ -77,5 +77,5 @@ export function createPlatform(config: Config) {
   );
   app.use(webAssetsRouter());
   app.use(httpErrorHandler);
-  return { app, service, store, records };
+  return { app, service, store, records, discussions };
 }

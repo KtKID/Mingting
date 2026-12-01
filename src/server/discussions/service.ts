@@ -6,9 +6,14 @@ import type {
 } from "../../shared/topic-discussions.js";
 import type { Store } from "../storage/store.js";
 import { AppError } from "../tasks/app-error.js";
+import { createDiscussionAccess } from "./access.js";
 
 export class DiscussionService {
-  constructor(private readonly store: Store) {}
+  readonly access: ReturnType<typeof createDiscussionAccess>;
+
+  constructor(private readonly store: Store) {
+    this.access = createDiscussionAccess(store);
+  }
 
   create({ title }: CreateDiscussionInput) {
     const groupId = randomUUID();

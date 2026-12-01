@@ -22,6 +22,7 @@
 }
 
 .discussion-heading button,
+.discussion-access button,
 .discussion-groups button {
   color: var(--ink);
   background: var(--surface);
@@ -31,6 +32,7 @@
 }
 
 .discussion-heading button:hover,
+.discussion-access button:hover,
 .discussion-groups button:hover {
   background: var(--hover);
 }
@@ -139,6 +141,36 @@
   color: var(--red);
 }
 
+.discussion-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.discussion-access {
+  margin-bottom: 18px;
+}
+
+.discussion-application {
+  display: grid;
+  grid-template-columns: minmax(100px, 1fr) 170px 110px 130px;
+  align-items: center;
+  gap: 8px;
+}
+
+.discussion-application time,
+.discussion-application-id {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.discussion-application-id {
+  display: block;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 700px) {
   .discussion-workspace {
     padding: 22px 12px;
@@ -155,5 +187,9 @@
   .discussion-layout {
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
+  }
+
+  .discussion-application {
+    grid-template-columns: minmax(0, 1fr) max-content;
   }
 }

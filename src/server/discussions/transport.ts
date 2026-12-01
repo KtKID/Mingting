@@ -1,6 +1,11 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Router } from "express";
 import {
+  discussionAccessApplicationsSchema,
+  discussionAccessDecisionSchema,
+  discussionApplicationIdSchema,
+} from "../../shared/discussion-access.js";
+import {
   createDiscussionInputSchema,
   discussionDetailSchema,
   discussionGroupIdSchema,
@@ -73,6 +78,34 @@ export function registerDiscussionTools(
 
 export function discussionBrowserRouter(discussions: DiscussionService) {
   const router = Router();
+  router.get("/api/discussion-access/applications", (_req, res) => {
+    res.json(
+      discussionAccessApplicationsSchema.parse(
+        discussions.access.applications(),
+      ),
+    );
+  });
+  router.post(
+    "/api/discussion-access/applications/:applicationId/decision",
+    (req, res) => {
+      const applicationId = discussionApplicationIdSchema.parse(
+        req.params.applicationId,
+      );
+      const { decision } = discussionAccessDecisionSchema.parse(req.body);
+      discussions.access.decide(applicationId, decision);
+      res.json({ ok: true });
+    },
+  );
+  router.post(
+    "/api/discussion-access/applications/:applicationId/revoke",
+    (req, res) => {
+      const applicationId = discussionApplicationIdSchema.parse(
+        req.params.applicationId,
+      );
+      discussions.access.revoke(applicationId);
+      res.json({ ok: true });
+    },
+  );
   router.get("/api/discussions", (_req, res) => {
     res.json(discussionListSchema.parse(discussions.list()));
   });
