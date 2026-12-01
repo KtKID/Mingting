@@ -15,13 +15,13 @@
 | 导入或补扫项目历史                       | F9 历史导入     |
 | 完成无交付文档的实际动作，或用户说记一下 | F10 快记        |
 
-所有流程先按 F0 确认项目；F10 只给已经登记的项目归属，其他情况使用杂项。记录工具只保存摘要、指标和相对路径，执行继续走原有工作流。以当前 MCP `tools/list` 的 schema 为参数准则。`actor` 使用 `<harness>@<设备名>`（如 `codex@mac`、`claude@mac`、`zcode@win`），可加 `#session`，同一次工作使用稳定身份。
+所有流程先按 F0 确认项目；F10 在 Git 仓库内同样按 F0 识别或登记项目并写入 `.mingting`，仅在非 Git 仓库目录使用杂项。记录工具只保存摘要、指标和相对路径，执行继续走原有工作流。以当前 MCP `tools/list` 的 schema 为参数准则。`actor` 使用 `<harness>@<设备名>`（如 `codex@mac`、`claude@mac`、`zcode@win`），可加 `#session`，同一次工作使用稳定身份。
 
 ## F0 定位项目
 
-1. 从当前工作目录查 Git 工作树根目录和 origin：`git rev-parse --show-toplevel`、`git remote get-url origin`。查找 Git common dir 的绝对路径：`git rev-parse --path-format=absolute --git-common-dir`。每个 worktree 各有自己的 `.mingting`，共用 common dir 的 `info/exclude`。
-2. 将当前 origin 生成本地比较值：URL 格式去掉 `://` 之后主机前的全部 `userinfo@`（含用户名、密码和令牌）；SCP 格式 `user@host:path` 去掉主机前的 `user@`；URL 格式还要去掉 `?` 查询和 `#` 片段；其他部分保持原样。没有 origin 时比较值为空字符串。只在内存中保留原始 origin，禁止将它输出或写入文件和日志。F10 先判断根目录 `.mingting` 已存在，且其中 `git_remote` 与这个比较值完全相同；符合时使用其 `project_id`，调用 `resolve_project` 获取当前 limits。F10 在其他情况不登记项目，跳到杂项快记。
-3. 其他流程读取根目录 `.mingting`。不存在、格式无效或 `git_remote` 与上述比较值不同，就调用 `resolve_project`，将 origin 的原始输出传给 `git_remote`；没有 origin 时传 `local_root` 的仓库根绝对路径。地址规整由服务端完成。即使已有匹配指针，也调用 `resolve_project` 获取当前 limits 并核对项目。
+1. 从当前工作目录查 Git 工作树根目录：`git rev-parse --show-toplevel`。若当前不在 Git 仓库内，F10 省略 `project_id` 直接跳到杂项快记，其他流程向用户确认项目目录。在 Git 仓库内时，继续查 origin（`git remote get-url origin`）和 Git common dir 的绝对路径（`git rev-parse --path-format=absolute --git-common-dir`）。每个 worktree 各有自己的 `.mingting`，共用 common dir 的 `info/exclude`。
+2. 将当前 origin 生成本地比较值：URL 格式去掉 `://` 之后主机前的全部 `userinfo@`（含用户名、密码和令牌）；SCP 格式 `user@host:path` 去掉主机前的 `user@`；URL 格式还要去掉 `?` 查询和 `#` 片段；其他部分保持原样。没有 origin 时比较值为空字符串。只在内存中保留原始 origin，禁止将它输出或写入文件和日志。
+3. 所有流程（含 F10）统一读取工作树根目录 `.mingting`。不存在、格式无效或 `git_remote` 与上述比较值不同，就调用 `resolve_project`，将 origin 的原始输出传给 `git_remote`；没有 origin 时传 `local_root` 的仓库根绝对路径。地址规整由服务端完成。即使已有匹配指针，也调用 `resolve_project` 获取当前 limits 并核对项目。
 4. 更新 `.mingting` 前保留旧 `project_id` 供本轮比对；如返回的新项目编号不同，将本轮标记为项目已变化，供 F1 检查文档中的旧事项 ID。成功后只写 JSON `{ "project_id": "返回的项目编号", "git_remote": "步骤 2 的比较值" }`。原始 origin 仅传给服务端，不输出或写入日志。将独立行 `/.mingting` 幂等加入 common dir 的 `info/exclude`，确认 `git status` 看不到它。不要修改 `.gitignore`。写入 `info/exclude` 遵循当前权限配置；若权限阻止该操作，保留已成功的 MCP 登记，告知用户项目指针尚未完成配置，待用户允许该编辑后继续 F0。
 5. 摘要及其他字段按返回的 `limits` 准备；过长时截为上限减一字加 `…`。文档路径相对于项目根目录。服务端拒绝输入时按字段错误修正。
 
@@ -70,7 +70,7 @@ spec 底部已有事项 ID 且 F0 有可信的同项目指针时沿用；F0 发�
 
 ## F10 快记
 
-实际动作完成后调用 `quick_record`；纯问答无需记录，用户明确说“记一下”时记录。按 F0 判断项目归属；非已登记项目省略 `project_id`，记入杂项。传标题、结论摘要、对象地址 `refs`、`actor` 和本次操作唯一的 `request_id`；无项目上限可查询时摘要按默认 500 字准备，服务端返回上限错误时按实际上限修正；重试沿用同一 `request_id`。成功后告诉用户“已记到明庭 T-xx”，无需写文件 ID。快记状态为已完成，后续需要修正摘要或 refs 时可更新，状态保持已完成。
+实际动作完成后调用 `quick_record`；纯问答无需记录，用户明确说“记一下”时记录。按 F0 判断项目归属：在 Git 仓库内时按 F0 获取 `project_id` 并创建/复用 `.mingting`；不在 Git 仓库内时省略 `project_id`，记入杂项。传标题、结论摘要、对象地址 `refs`、`actor` 和本次操作唯一的 `request_id`；无项目上限可查询时摘要按默认 500 字准备，服务端返回上限错误时按实际上限修正；重试沿用同一 `request_id`。成功后告诉用户“已记到明庭 T-xx”，无需写文件 ID。快记状态为已完成，后续需要修正摘要或 refs 时可更新，状态保持已完成。
 
 ## 故障与指标
 
