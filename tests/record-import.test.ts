@@ -558,7 +558,7 @@ test("原生扫描任务正文并跳过缺少锚点或路径的链接", async ()
   assert.deepEqual(plan.tasks[0].feats, []);
 });
 
-test("导入脚本在目录名超过 50 字时截断项目名，不触发上限错误", async (t) => {
+test("目录名超过 50 字时由服务端截断项目名，不触发上限错误", async (t) => {
   const { createServer } = await import("node:http");
   const { execFileSync, spawn } = await import("node:child_process");
   const { createPlatform } = await import("../src/server/transport/http.js");

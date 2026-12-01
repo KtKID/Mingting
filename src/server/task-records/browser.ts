@@ -75,13 +75,9 @@ export function taskRecordsBrowserRouter(
         root,
         service.numericLimits(),
       );
-      const dirName = basename(root);
       const result = service.call("resolve_project", {
         git_remotes: remotes,
-        name:
-          [...dirName].length > 50
-            ? [...dirName].slice(0, 49).join("") + "…"
-            : dirName,
+        name: basename(root),
       }) as { project: { id: string } };
       const receipt = service.call("import_records", {
         project_id: result.project.id,

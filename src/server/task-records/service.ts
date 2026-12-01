@@ -16,12 +16,16 @@ const FIELD_CAPS: Record<string, number> = {
   branch: 200,
   doc: 300,
   itemDoc: 300,
-  name: 50,
   request_id: 100,
   accepted_by: 50,
   git_remotes: 500,
 };
 const LIST_CAP = { count: 100, chars: 40 };
+/** 项目名只做显示，超过 50 字时截断而不报错。 */
+function projectName(name: string) {
+  const chars = [...name];
+  return chars.length > 50 ? chars.slice(0, 49).join("") + "…" : name;
+}
 
 export class RecordError extends Error {
   constructor(
@@ -264,7 +268,7 @@ export class TaskRecordsService {
           id: id("P"),
           key: keys[0],
           remotes: keys,
-          name: a.name || keys[0].split("/").pop() || keys[0],
+          name: projectName(a.name || keys[0].split("/").pop() || keys[0]),
           createdAt: now(),
         };
         this.db.putProject(p);
